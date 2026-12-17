@@ -57,6 +57,36 @@ Gate G1 (Fri 24:00): the app installs. `npm test` passes. `forge lint` shows 0 e
 
 Gate G2 (Sat 22:00): the issue panel shows correct data for the demo repo and for one repo the team has not seen.
 
+## PLAN v2 (from Fri Dec 18 evening): the .NET CodeGraph engine on Forge. See D-010.
+
+## Day 3 — Sat Dec 19: engine to Forge
+| ID | Owner | Task | Status |
+|---|---|---|---|
+| T-100 | C | Graph contract v2 (JSON for nodes, edges, commits, chunks). Manifest: sql, web trigger (HMAC), actions, rovo:mcp. Remove spike code. | TODO |
+| T-101 | W1 | CodeGraph.exe --publish: extract, then send the graph in 2 MB chunks to the web trigger. No SQL Server in this mode. | TODO |
+| T-102 | W1 | Generic layer and route rules (no Wrap names). Index eShopOnWeb on this PC. | TODO |
+| T-103 | W2 | Forge SQL schema + chunked ingest with versioned swap. | TODO |
+| T-104 | W2 | Tools: find_method, get_callers, get_callees, get_method_detail (same limits as the C# tools). | TODO |
+| T-105 | W3 | Admin page: sources list, upload secret shown once, publish command to copy. | TODO |
+| T-106 | W5 | Demo plan: eShopOnWeb local commits with Jira keys, demo issues list. | TODO |
+
+Gate G1 (Sat 22:00): eShopOnWeb published by CodeGraph.exe into the dev site. Rovo answers "who calls X" correctly.
+
+## Day 4 — Sun Dec 20: Jira + Rovo
+| ID | Owner | Task | Status |
+|---|---|---|---|
+| T-110 | W2 | Tools: get_feature_stack, get_layer_map, get_db_footprint, get_table_usage, diff_since, get_issue_impact. | TODO |
+| T-111 | W3 | Issue panel: changed methods, call path by layer, tables, risk, reviewers. | TODO |
+| T-112 | W4 | Rovo agent prompt + 10 actions + rovo:mcp. 10-question eval, 9 must pass. Outside MCP client check. | TODO |
+| T-113 | W4 | Token meter: answer tokens vs grep estimate. | TODO |
+| T-114 | W1 | Sample graph bundled + "Load sample" path. Load test with a synthetic 80k-node graph. | TODO |
+
+Gate G2 (Sun 22:00): on a demo issue, the panel shows the full path to the table. Rovo passes 9 of 10.
+
+## Day 5 — Mon Dec 21: freeze 12:00, production deploy, distribution link, clean-site test, INSTALL.md.
+## Day 6 — Tue Dec 22: video, Devpost text, submit by 18:00 IST.
+
+## Old plan (v1), kept for history
 ## Day 3 — Sun Dec 20
 | ID | Owner | Task | Status |
 |---|---|---|---|

@@ -80,6 +80,19 @@ modules:
           required: true
           description: A file path or a folder path in the repository, for example
             src/payment/.
+  rovo:mcp:
+    - key: codegraph-mcp
+      name: CodeGraph
+      tools:
+        - get-blast-radius
+        - find-dependents
+        - find-owners
+  sql:
+    - key: codegraph-sql
+      engine: mysql
+  webtrigger:
+    - key: spike-upload
+      function: spike-trigger
   consumer:
     - key: index-consumer
       queue: codegraph-index
@@ -98,6 +111,8 @@ modules:
       handler: index.rovoDependents
     - key: rovo-owners
       handler: index.rovoOwners
+    - key: spike-trigger
+      handler: spike.spikeTrigger
 resources:
   - key: issue-panel
     path: src/frontend/issuePanel.jsx

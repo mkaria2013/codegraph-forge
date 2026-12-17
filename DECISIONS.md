@@ -93,3 +93,11 @@ Commit counts, time and heap for axios and vite are from the first run (100 comm
   Panel function = getIssueImpact only. Admin function (admins only) = config, token, index.
 - Demo repo (W5): tools/make-demo-repo.js, 25 commits, SHOP-1 high 77, SHOP-2 medium 60, SHOP-3 low 25.
 - Open: the user pushes acme-shop-demo to a public GitHub repo and creates SHOP-1..6 in a Jira project with key SHOP (docs/DEMO.md). Then gate G2 can be checked.
+
+## D-010 — Pivot: the user's .NET CodeGraph is the engine (Fri Dec 18)
+- The user's real CodeGraph is a .NET tool: Roslyn extractor + SQL Server + 9 MCP tools for Cursor. Eval: 41x fewer tokens than ripgrep, 50/50 correct.
+- Forge runs JS only, so CodeGraph.exe stays on the developer machine and publishes the graph to Forge. Forge stores and serves it.
+- Spike (branch spike/mcp-sql, app v3.0.0 on dev): Forge SQL recursive CTE works; web trigger accepts 4 MB (8 MB fails); rovo:mcp deploys.
+- Deploy notes: a web trigger is a major version change (needs --approve MAJOR_VERSION_RULE and forge install --upgrade). Forge warns that app.rovo is required for rovo:mcp from 5 Jan 2027.
+- Retire the JS/TS file engine and GitHub fetch. Keep the Forge shell (panels, Rovo, queue, tests).
+- Plan v2: artifact "CodeGraph Forge build plan".
