@@ -1,0 +1,26 @@
+{
+  "name": "codegraph",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CodeGraph: blast radius for every change, inside Bitbucket, Jira and Rovo. Forge app.",
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test test/",
+    "lint": "forge lint",
+    "deploy": "forge deploy",
+    "deploy:prod": "forge deploy -e production"
+  },
+  "dependencies": {
+    "@babel/parser": "^8.1.8",
+    "@forge/api": "^8.6.1",
+    "@forge/events": "^3.0.13",
+    "@forge/kvs": "^2.1.5",
+    "@forge/react": "^12.6.2",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "@forge/manifest": "^13.11.0"
+  }
+}
