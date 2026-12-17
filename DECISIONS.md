@@ -38,6 +38,19 @@ Decision: the Jira-site install reads code directly from a public repository URL
   The consumer `index-worker` (600 s timeout) downloads, parses and stores the graph.
 - No Forge SQL: KVS needs no migrations, and we have 5 days.
 
+## D-005 — Parser and Day 1 results (Fri Dec 18)
+- @babel/parser is pinned to 7.x. Version 8 is ESM-only and fails with require() on Node 18.
+- Live end-to-end check on this PC (real downloads, in-memory store, real engine and Rovo actions):
+  - github:expressjs/express: 142 files, 100 commits (20 with files), 3 issue keys, 6.0 s, 1 KVS chunk.
+    lib/express.js has 117 dependents, risk 43 (medium).
+  - bitbucket:atlassian/atlassian-connect-js: 130 files, 3.0 s. **0 commits**: the anonymous Bitbucket API
+    was rate-limited after earlier calls from this PC.
+- RISK: anonymous Bitbucket and GitHub API limits are per IP, and Forge functions share outbound IPs.
+  Without commits there are no issue links and no owners. The import graph and blast radius still work.
+- Day 2 answer (T-014): an optional read-only access token on the admin page, stored with kvs.setSecret,
+  sent only to the API host. Without a token, the panel says that issue links are limited.
+- The risk formula underweights many dependents (117 dependents gives only 43). Tune on Day 2 (T-015).
+
 ## Open items
 - [ ] YOU: confirm that Rovo is on for the developer site (Day 1).
 - [ ] Confirm Bitbucket event names before any `trigger` is added (Day 3 stretch only).

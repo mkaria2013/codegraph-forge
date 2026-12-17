@@ -37,7 +37,7 @@ modules:
   action:
     - key: get-blast-radius
       name: Get blast radius
-      function: rovo-actions
+      function: rovo-blast-radius
       actionVerb: GET
       description: Returns the risk score, the dependent files and the suggested reviewers for a change. The change is a Jira issue key or a list of file paths.
       inputs:
@@ -53,7 +53,7 @@ modules:
           description: Comma-separated file paths in the repository, for example src/a.js,src/b.ts.
     - key: find-dependents
       name: Find dependents
-      function: rovo-actions
+      function: rovo-dependents
       actionVerb: GET
       description: Returns the files that import a file, directly or through other files, up to 3 levels.
       inputs:
@@ -64,7 +64,7 @@ modules:
           description: One file path in the repository, for example src/payment/charge.js.
     - key: find-owners
       name: Find owners
-      function: rovo-actions
+      function: rovo-owners
       actionVerb: GET
       description: Returns the people who changed a file or folder most often in recent commits.
       inputs:
@@ -83,8 +83,12 @@ modules:
     - key: index-worker
       handler: index.indexWorker
       timeoutSeconds: 600
-    - key: rovo-actions
-      handler: index.rovoAction
+    - key: rovo-blast-radius
+      handler: index.rovoBlastRadius
+    - key: rovo-dependents
+      handler: index.rovoDependents
+    - key: rovo-owners
+      handler: index.rovoOwners
 resources:
   - key: issue-panel
     path: src/frontend/issuePanel.jsx
