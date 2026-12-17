@@ -48,7 +48,7 @@ Gate G1 (Fri 24:00): the app installs. `npm test` passes. `forge lint` shows 0 e
 ## Day 2 — Sat Dec 19
 | ID | Owner | Task | Status |
 |---|---|---|---|
-| T-010 | W3 | Run a real index on the dev site. Fix all errors from `forge logs`. | TODO |
+| T-010 | W3 | Run a real index on the dev site. Fix all errors from `forge logs`. | TODO | — DONE (D-007)
 | T-011 | W3 | Issue panel: polish layout, empty state, "not indexed" state, error state. | TODO |
 | T-012 | W5 | Demo repo on Bitbucket: 3 to 5 services, real history, Jira keys in commits. | TODO |
 | T-014 | W3 | Optional read-only API token on the admin page (kvs.setSecret). Panel note when commits are missing. | TODO |

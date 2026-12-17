@@ -51,6 +51,22 @@ Decision: the Jira-site install reads code directly from a public repository URL
   sent only to the API host. Without a token, the panel says that issue links are limited.
 - The risk formula underweights many dependents (117 dependents gives only 43). Tune on Day 2 (T-015).
 
+## D-006 — First Jira test: blank screen is a local DNS block (Fri Dec 18)
+- forge deploy (development) and forge install on one-atlas-o8d6g.atlassian.net succeeded. forge lint: 0 issues.
+- The admin page showed only grey loading bars. Console: "Failed to open iframe bridge ... Handshake timeout".
+- Cause: the DNS server of this PC (192.168.65.49) refuses queries for *.cdn.prod.atlassian-dev.net
+  ("Query refused"). Public DNS (8.8.8.8, 1.1.1.1) resolves it to CloudFront.
+- With the public address, the app page returns HTTP 200 (the Forge UI Kit bundle). So the deploy is correct.
+- Fix on this PC: Windows DNS set to 1.1.1.1 / 8.8.8.8 (fix-dns.ps1). Judges are not affected.
+
+## D-007 — First full test in Jira passes (Fri Dec 18)
+- Bug found: KVS keys must match ^[a-zA-Z0-9:._\s-#]+$. Repo id "github:o/n" has "/". Fix: safeKeyPart() in contracts/graph-schema.js changes "/" to "#". Test: test/contracts/keys.test.js.
+- Admin page: index of github:expressjs/express = 142 files, 100 commits, 4.4 s.
+- Issue panel on ENGS-29: correct empty state ("No code change found").
+- Rovo agent "CodeGraph Navigator": find-dependents of lib/express.js = 117 files.
+- Gap: Rovo said risk "high"; engine says 43 (medium). T-015 must make the score and the agent agree.
+- Gap: admin page heading shows two times; fields had no labels. Fixed in adminPage.jsx (Label, HelperMessage).
+
 ## Open items
 - [ ] YOU: confirm that Rovo is on for the developer site (Day 1).
 - [ ] Confirm Bitbucket event names before any `trigger` is added (Day 3 stretch only).

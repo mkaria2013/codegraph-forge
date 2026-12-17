@@ -72,12 +72,18 @@ const RISK_LEVELS = { LOW: 'low', MEDIUM: 'medium', HIGH: 'high' }; // low < 35 
  * @property {string[]} testsToRun   Test files in changed + dependents.
  */
 
+/**
+ * Forge KVS keys allow only a-z A-Z 0-9 : . _ - # and spaces. A repo id such as
+ * "github:owner/name" has a "/", so we change "/" to "#" and any other bad char to "_".
+ */
+const safeKeyPart = (s) => String(s).replace(/\//g, '#').replace(/[^a-zA-Z0-9:._#-]/g, '_');
+
 /** KVS keys. One place, so that all workers use the same names. */
 const KEYS = {
   config: 'config', // {repoUrl, ref}
-  graphMeta: (repo) => `graph:${repo}:meta`, // {chunks:number, indexedAt, stats}
-  graphChunk: (repo, i) => `graph:${repo}:chunk:${i}`,
+  graphMeta: (repo) => `graph:${safeKeyPart(repo)}:meta`, // {chunks:number, indexedAt, stats}
+  graphChunk: (repo, i) => `graph:${safeKeyPart(repo)}:chunk:${i}`,
   indexStatus: 'index-status', // {state:'idle'|'running'|'done'|'error', message, startedAt, finishedAt}
 };
 
-module.exports = { SUPPORTED_EXTENSIONS, LIMITS, RISK_LEVELS, KEYS };
+module.exports = { SUPPORTED_EXTENSIONS, LIMITS, RISK_LEVELS, KEYS, safeKeyPart };

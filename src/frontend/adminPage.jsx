@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import ForgeReconciler, { Text, Textfield, Button, Heading, Stack, Inline, SectionMessage, Strong } from '@forge/react';
+import ForgeReconciler, { Text, Textfield, Button, Stack, Inline, SectionMessage, Strong, Label, HelperMessage, Box } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
 const App = () => {
@@ -39,15 +39,22 @@ const App = () => {
   const stats = status.stats || {};
   return (
     <Stack space="space.200">
-      <Heading as="h2">CodeGraph</Heading>
       <Text>CodeGraph reads a public repository and shows, on each Jira issue, which files a change can break.</Text>
-      <Textfield
-        label="Public repository URL"
-        placeholder="https://bitbucket.org/workspace/repo"
-        value={repoUrl}
-        onChange={(e) => setRepoUrl(e.target.value)}
-      />
-      <Textfield label="Branch (optional)" placeholder="main" value={ref} onChange={(e) => setRef(e.target.value)} />
+      <Box>
+        <Label labelFor="cg-repo-url">Public repository URL</Label>
+        <Textfield
+          id="cg-repo-url"
+          placeholder="https://github.com/owner/repo"
+          value={repoUrl}
+          onChange={(e) => setRepoUrl(e.target.value)}
+        />
+        <HelperMessage>A public GitHub or Bitbucket Cloud repository.</HelperMessage>
+      </Box>
+      <Box>
+        <Label labelFor="cg-ref">Branch (optional)</Label>
+        <Textfield id="cg-ref" placeholder="main" value={ref} onChange={(e) => setRef(e.target.value)} />
+        <HelperMessage>Leave empty to use the default branch.</HelperMessage>
+      </Box>
       <Inline space="space.100">
         <Button onClick={save}>Save</Button>
         <Button appearance="primary" onClick={indexNow} isDisabled={status.state === 'running'}>
