@@ -17,7 +17,8 @@ modules:
   rovo:agent:
     - key: codegraph-navigator
       name: CodeGraph Navigator
-      description: Answers what a code change can break, who owns the code, and which files depend on a file.
+      description: Answers what a code change can break, who owns the code, and which
+        files depend on a file.
       prompt: |
         You are CodeGraph Navigator. You help software teams understand the impact of a code change.
         Use the actions to get facts from the code graph. Never guess file names, owners or numbers.
@@ -39,7 +40,9 @@ modules:
       name: Get blast radius
       function: rovo-blast-radius
       actionVerb: GET
-      description: Returns the risk score, the dependent files and the suggested reviewers for a change. The change is a Jira issue key or a list of file paths.
+      description: Returns the risk score, the dependent files and the suggested
+        reviewers for a change. The change is a Jira issue key or a list of file
+        paths.
       inputs:
         issueKey:
           title: Issue key
@@ -50,12 +53,14 @@ modules:
           title: File paths
           type: string
           required: false
-          description: Comma-separated file paths in the repository, for example src/a.js,src/b.ts.
+          description: Comma-separated file paths in the repository, for example
+            src/a.js,src/b.ts.
     - key: find-dependents
       name: Find dependents
       function: rovo-dependents
       actionVerb: GET
-      description: Returns the files that import a file, directly or through other files, up to 3 levels.
+      description: Returns the files that import a file, directly or through other
+        files, up to 3 levels.
       inputs:
         file:
           title: File path
@@ -66,13 +71,15 @@ modules:
       name: Find owners
       function: rovo-owners
       actionVerb: GET
-      description: Returns the people who changed a file or folder most often in recent commits.
+      description: Returns the people who changed a file or folder most often in
+        recent commits.
       inputs:
         path:
           title: File or folder path
           type: string
           required: true
-          description: A file path or a folder path in the repository, for example src/payment/.
+          description: A file path or a folder path in the repository, for example
+            src/payment/.
   consumer:
     - key: index-consumer
       queue: codegraph-index
@@ -97,7 +104,7 @@ resources:
   - key: assets
     path: static/assets
 app:
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/45a5f795-c7ec-4754-895b-06666e4dd273
   runtime:
     name: nodejs22.x
 permissions:
