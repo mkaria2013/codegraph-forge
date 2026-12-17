@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { registerResolvers } = require('../../src/jira/resolvers');
 
-function setup({ graph = null, cfg = null } = {}) {
+function setup({ graph = null, cfg = null, secrets = {} } = {}) {
   const handlers = {};
   const resolver = { define: (n, fn) => { handlers[n] = fn; } };
   const state = { cfg, status: null, pushed: [] };
@@ -16,18 +16,23 @@ function setup({ graph = null, cfg = null } = {}) {
   };
   const queue = { push: async (e) => { state.pushed.push(e); return { jobId: 'j1' }; } };
   const engine = { blastRadius: (g, q) => ({ changed: ['a.js'], q }) };
-  registerResolvers(resolver, { store, queue, engine, now: () => '2026-12-18T00:00:00Z' });
-  return { handlers, state };
+  const kvs = {
+    setSecret: async (k, v) => { secrets[k] = v; },
+    getSecret: async (k) => secrets[k],
+    deleteSecret: async (k) => { delete secrets[k]; },
+  };
+  registerResolvers(resolver, { store, queue, engine, kvs, now: () => '2026-12-18T00:00:00Z' });
+  return { handlers, state, secrets };
 }
 
-test('registers the five resolvers', () => {
+test('registers the resolvers', () => {
   const { handlers } = setup();
-  assert.deepStrictEqual(Object.keys(handlers).sort(), ['getConfig', 'getIndexStatus', 'getIssueImpact', 'saveConfig', 'startIndex']);
+  assert.deepStrictEqual(Object.keys(handlers).sort(), ['clearToken', 'getConfig', 'getIndexStatus', 'getIssueImpact', 'saveConfig', 'saveToken', 'startIndex']);
 });
 
 test('getConfig returns a default', async () => {
   const { handlers } = setup();
-  assert.deepStrictEqual(await handlers.getConfig({}), { repoUrl: '', ref: '' });
+  assert.deepStrictEqual(await handlers.getConfig({}), { repoUrl: '', ref: '', hasToken: false });
 });
 
 test('saveConfig validates and stores', async () => {
@@ -72,9 +77,35 @@ test('getIssueImpact returns the blast radius for the context issue key', async 
   const { handlers } = setup({ graph, cfg: { repoUrl: 'https://bitbucket.org/ws/rp', ref: '' } });
   const out = await handlers.getIssueImpact({ context: { extension: { issue: { key: 'SCRUM-1' } } }, payload: {} });
   assert.deepStrictEqual(out, {
-    state: 'ok', issueKey: 'SCRUM-1', repo: 'bitbucket:ws/rp', indexedAt: 'T',
+    state: 'ok', issueKey: 'SCRUM-1', repo: 'bitbucket:ws/rp', indexedAt: 'T', noCommits: true,
     result: { changed: ['a.js'], q: { issueKey: 'SCRUM-1' } },
   });
   const out2 = await handlers.getIssueImpact({ payload: { issueKey: 'X-2' } });
   assert.strictEqual(out2.issueKey, 'X-2');
+});
+
+test('token: saveToken stores a secret, getConfig never returns it, clearToken removes it', async () => {
+  const { handlers, secrets } = setup({ cfg: { repoUrl: 'https://github.com/o/r', ref: '' } });
+  assert.strictEqual((await handlers.saveToken({ payload: { token: '  ' } })).ok, false);
+  assert.deepStrictEqual(await handlers.saveToken({ payload: { token: ' SECRET-VALUE ' } }), { ok: true, hasToken: true });
+  assert.strictEqual(secrets['repo-token'], 'SECRET-VALUE');
+  const cfg = await handlers.getConfig({});
+  assert.strictEqual(cfg.hasToken, true);
+  assert.ok(!JSON.stringify(cfg).includes('SECRET-VALUE'));
+  assert.deepStrictEqual(await handlers.clearToken({}), { ok: true, hasToken: false });
+  assert.strictEqual(secrets['repo-token'], undefined);
+  assert.strictEqual((await handlers.getConfig({})).hasToken, false);
+});
+
+test('the issue panel surface gets only getIssueImpact; the admin surface gets the rest', () => {
+  const { registerResolvers } = require('../../src/jira/resolvers');
+  const names = (surface) => {
+    const got = [];
+    registerResolvers({ define: (n) => got.push(n) }, { store: {}, queue: {}, engine: {}, kvs: {} }, surface);
+    return got.sort();
+  };
+  assert.deepStrictEqual(names('panel'), ['getIssueImpact']);
+  const admin = names('admin');
+  assert.ok(admin.includes('saveToken') && admin.includes('saveConfig') && admin.includes('startIndex'));
+  assert.ok(!admin.includes('getIssueImpact'));
 });

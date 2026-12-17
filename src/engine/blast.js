@@ -67,13 +67,18 @@ function levelFor(score) {
 
 /**
  * Risk score formula (simple sum, capped at 100). Each factor is {name, value, points}.
- *   direct dependents         4 points each, max 30
- *   all dependents            1 point each,  max 20
+ *   total dependents          log scale: 45 * log10(1 + n) / log10(101), max 45
+ *                             (all files that import the changed files, directly or through other files;
+ *                              n=1 gives 7 points, n=10 gives 23, n=100 or more gives 45)
+ *   direct dependents         4 points each, max 25
  *   changed files             3 points each, max 15
  *   changed files, no test    8 points each, max 25  (a non-test changed file is "tested" if a test file
  *                                                     is in the changed files or in its own dependents)
  *   changed files, 1 owner    3 points each, max 10  (bus factor: a file with exactly one owner)
- * The maximum total is 100. Level: low < 35 <= medium < 70 <= high.
+ * The factors add up to more than 100, so the total is capped at 100.
+ * Floor rule: 100 or more dependents give a score of at least 70 (high). Core hub files often have
+ * few direct dependents, so the sum alone can stay in medium (lib/express.js in expressjs/express: 68).
+ * Level: low < 35 <= medium < 70 <= high.
  */
 function riskFor(graph, changed, dependents, depth) {
   const direct = dependents.filter((d) => d.depth === 1).length;
@@ -89,14 +94,16 @@ function riskFor(graph, changed, dependents, depth) {
     if (o && o.length === 1) singleOwner++;
   }
   const mk = (name, value, per, max) => ({ name, value, points: Math.min(value * per, max) });
+  const logPoints = Math.min(45, (45 * Math.log10(1 + dependents.length)) / Math.log10(101));
   const factors = [
-    mk('direct dependents', direct, 4, 30),
-    mk('total dependents', dependents.length, 1, 20),
+    { name: 'total dependents', value: dependents.length, points: Math.round(logPoints * 10) / 10 },
+    mk('direct dependents', direct, 4, 25),
     mk('changed files', changed.length, 3, 15),
     mk('changed files without a test', untested, 8, 25),
     mk('changed files with one owner', singleOwner, 3, 10),
   ];
-  const score = Math.min(100, Math.round(factors.reduce((s, f) => s + f.points, 0)));
+  let score = Math.min(100, Math.round(factors.reduce((s, f) => s + f.points, 0)));
+  if (dependents.length >= 100) score = Math.max(score, 70);
   return { score, level: levelFor(score), factors };
 }
 

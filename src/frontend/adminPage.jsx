@@ -5,6 +5,8 @@ import { invoke } from '@forge/bridge';
 const App = () => {
   const [repoUrl, setRepoUrl] = useState('');
   const [ref, setRef] = useState('');
+  const [token, setToken] = useState('');
+  const [hasToken, setHasToken] = useState(false);
   const [message, setMessage] = useState(null); // {appearance, text}
   const [status, setStatus] = useState({ state: 'idle' });
 
@@ -12,6 +14,7 @@ const App = () => {
     invoke('getConfig').then((c) => {
       setRepoUrl(c.repoUrl || '');
       setRef(c.ref || '');
+      setHasToken(Boolean(c.hasToken));
     });
     invoke('getIndexStatus').then(setStatus);
   }, []);
@@ -29,6 +32,19 @@ const App = () => {
     const r = await invoke('saveConfig', { repoUrl, ref });
     setMessage(r.ok ? { appearance: 'confirmation', text: 'The settings are saved.' } : { appearance: 'error', text: r.error });
     return r.ok;
+  };
+
+  const saveToken = async () => {
+    const r = await invoke('saveToken', { token });
+    setToken('');
+    if (r.ok) setHasToken(true);
+    setMessage(r.ok ? { appearance: 'confirmation', text: 'The token is saved.' } : { appearance: 'error', text: r.error });
+  };
+
+  const removeToken = async () => {
+    const r = await invoke('clearToken');
+    setHasToken(Boolean(r.hasToken));
+    setMessage({ appearance: 'confirmation', text: 'The token is removed.' });
   };
 
   const indexNow = async () => {
@@ -54,6 +70,25 @@ const App = () => {
         <Label labelFor="cg-ref">Branch (optional)</Label>
         <Textfield id="cg-ref" placeholder="main" value={ref} onChange={(e) => setRef(e.target.value)} />
         <HelperMessage>Leave empty to use the default branch.</HelperMessage>
+      </Box>
+      <Box>
+        <Label labelFor="cg-token">Access token (read-only, optional)</Label>
+        {hasToken ? (
+          <Inline space="space.100" alignBlock="center">
+            <Text>A token is saved.</Text>
+            <Button onClick={removeToken}>Remove token</Button>
+          </Inline>
+        ) : (
+          <Inline space="space.100" alignBlock="center">
+            <Textfield id="cg-token" type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+            <Button onClick={saveToken} isDisabled={!token}>
+              Save token
+            </Button>
+          </Inline>
+        )}
+        <HelperMessage>
+          Use a GitHub fine-grained token with public-repo read, or a Bitbucket app password as user:password. A token removes the anonymous rate limit, so more commit history loads. CodeGraph never shows the token again.
+        </HelperMessage>
       </Box>
       <Inline space="space.100">
         <Button onClick={save}>Save</Button>

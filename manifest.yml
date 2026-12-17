@@ -11,7 +11,7 @@ modules:
     - key: codegraph-admin
       resource: admin-page
       resolver:
-        function: resolver
+        function: admin-resolver
       render: native
       title: CodeGraph
   rovo:agent:
@@ -87,6 +87,8 @@ modules:
   function:
     - key: resolver
       handler: index.resolver
+    - key: admin-resolver
+      handler: index.adminResolver
     - key: index-worker
       handler: index.indexWorker
       timeoutSeconds: 600

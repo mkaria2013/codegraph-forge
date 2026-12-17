@@ -144,6 +144,40 @@ test('blastRadius: risk levels low, medium, high', () => {
   assert.ok(rh.risk.score >= 70 && rh.risk.score <= 100, `score ${rh.risk.score}`);
 });
 
+test('risk: leaf file with 0 dependents and a test is low', () => {
+  const g = buildGraph({
+    repo: 'r', ref: 'm', commits: [commit('Ann', 'x', ['leaf.js'])],
+    sources: [src('leaf.js', 'let a;'), src('leaf.test.js', 'let t;')],
+  });
+  const r = blastRadius(g, { files: ['leaf.js', 'leaf.test.js'] });
+  assert.strictEqual(r.dependents.length, 0);
+  assert.strictEqual(r.risk.level, 'low');
+  assert.ok(r.risk.score < 35, `score ${r.risk.score}`);
+});
+
+test('risk: core file with 100 dependents, some indirect, is high', () => {
+  const s = [src('core.js', 'let a;')];
+  for (let i = 0; i < 60; i++) s.push(src(`d${i}.js`, "import './core';"));
+  for (let i = 0; i < 45; i++) s.push(src(`i${i}.js`, `import './d${i}';`));
+  s.push(src('core.test.js', "import './core';"));
+  const g = buildGraph({ repo: 'r', ref: 'm', sources: s, commits: [commit('Ann', 'x', ['core.js'])] });
+  const r = blastRadius(g, { files: ['core.js'] });
+  assert.ok(r.dependents.length >= 100);
+  assert.strictEqual(r.risk.level, 'high');
+  assert.ok(r.risk.score >= 70 && r.risk.score <= 100, `score ${r.risk.score}`);
+});
+
+test('risk: about 10 dependents is medium', () => {
+  const s = [src('core.js', 'let a;'), src('core.test.js', "import './core';")];
+  for (let i = 0; i < 4; i++) s.push(src(`d${i}.js`, "import './core';"));
+  for (let i = 0; i < 5; i++) s.push(src(`i${i}.js`, `import './d${i % 4}';`));
+  const g = buildGraph({ repo: 'r', ref: 'm', sources: s, commits: [commit('Ann', 'x', ['core.js'])] });
+  const r = blastRadius(g, { files: ['core.js'] });
+  assert.strictEqual(r.dependents.length, 10);
+  assert.strictEqual(r.risk.level, 'medium');
+  assert.ok(r.risk.score >= 35 && r.risk.score < 70, `score ${r.risk.score}`);
+});
+
 test('ownersOf: file and folder', () => {
   const commits = [
     commit('Ann', 'm', ['src/a.js', 'lib/z.js']),

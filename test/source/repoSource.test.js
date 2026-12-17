@@ -151,3 +151,45 @@ test('fetchCommits (GitHub) returns an empty list on rate limit, does not throw 
   const f403 = async () => res({}, { status: 403 });
   assert.deepStrictEqual(await fetchCommits('https://github.com/o/r', 'main', f403), []);
 });
+
+test('token: header is sent for GitHub and Bitbucket when a token is given', async () => {
+  const tgz = buildTarGz(entries);
+  const seen = [];
+  const f = async (url, opts) => {
+    seen.push({ url, auth: opts && opts.headers && opts.headers.Authorization });
+    if (url.startsWith('https://api.github.com/repos/o/r/commits?')) return res([]);
+    if (url.startsWith('https://api.')) return res({ default_branch: 'main', mainbranch: { name: 'main' } });
+    return res(tgz);
+  };
+  await fetchSources('https://github.com/o/r', '', f, { token: 'TKN' });
+  await fetchCommits('https://github.com/o/r', 'main', f, { token: 'TKN' });
+  assert.ok(seen.length >= 3);
+  for (const s of seen) assert.strictEqual(s.auth, 'Bearer TKN', s.url);
+
+  seen.length = 0;
+  const g = async (url, opts) => {
+    seen.push({ url, auth: opts && opts.headers && opts.headers.Authorization });
+    return url.includes('/get/') ? res(tgz) : res({ values: [] });
+  };
+  await fetchSources('https://bitbucket.org/ws/rp', 'main', g, { token: 'user:pw' });
+  await fetchCommits('https://bitbucket.org/ws/rp', 'main', g, { token: 'user:pw' });
+  for (const s of seen) assert.strictEqual(s.auth, `Basic ${Buffer.from('user:pw').toString('base64')}`);
+  seen.length = 0;
+  await fetchCommits('https://bitbucket.org/ws/rp', 'main', g, { token: 'abc' });
+  assert.strictEqual(seen[0].auth, 'Bearer abc');
+});
+
+test('token: no header and no second argument when no token is given', async () => {
+  const tgz = buildTarGz(entries);
+  const args = [];
+  const f = async (...a) => {
+    args.push(a);
+    if (a[0].includes('/commits')) return res([]);
+    if (a[0].startsWith('https://api.')) return res({ default_branch: 'main' });
+    return res(tgz);
+  };
+  await fetchSources('https://github.com/o/r', '', f);
+  await fetchCommits('https://github.com/o/r', 'main', f, {});
+  assert.ok(args.length >= 3);
+  for (const a of args) assert.strictEqual(a.length, 1);
+});

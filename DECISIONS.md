@@ -71,3 +71,25 @@ Decision: the Jira-site install reads code directly from a public repository URL
 - [ ] YOU: confirm that Rovo is on for the developer site (Day 1).
 - [ ] Confirm Bitbucket event names before any `trigger` is added (Day 3 stretch only).
 - [ ] Test install of the mixed Jira + Bitbucket app (Day 3 stretch only).
+
+## D-008 — Engine on 3 repos (T-013)
+Run: `node scripts/bench.js` (Node, global fetch, anonymous GitHub API). Risk formula after T-015. Dependents count uses depth 3.
+Commit counts, time and heap for axios and vite are from the first run (100 commits each). The second run hit the anonymous API limit ("rate limited", 0 commits), so express shows its second-run time without commits.
+
+| Repo | Files parsed | Files skipped | Truncated | Commits | Seconds | Peak heap MB | Top 3 files by dependents (dependents, score, level) |
+|---|---|---|---|---|---|---|---|
+| expressjs/express | 142 | 74 | no | rate limited | 1.0 (no commits) | 20.4 | lib/express.js (117, 70, high); index.js (113, 81, high); lib/application.js (101, 70, high) |
+| axios/axios | 288 | 248 | no | 100 | 4.4 | 32.9 | lib/utils.js (133, 73, high); lib/helpers/bind.js (126, 70, high); lib/core/AxiosError.js (100, 73, high) |
+| vitejs/vite | 800 | 936 | yes (MAX_FILES 800) | 100 | 10.1 | 42.3 | packages/vite/src/shared/utils.ts (199, 73, high); packages/vite/src/shared/constants.ts (198, 73, high); packages/vite/src/node/constants.ts (179, 73, high) |
+
+- Before T-015, lib/express.js scored 43 (medium). With the log scale alone it scored 68, because it has only 3 direct dependents. A floor rule (100 or more dependents give at least 70) was added.
+- Vite is cut at 800 files, so its dependent counts are lower bounds.
+
+## D-009 — Day 2 result (Sat Dec 19, done early)
+- Risk: log scale on all dependents + floor 70 when 100 or more dependents (W2). lib/express.js = 70 high.
+- Panel (W3): 4 states, risk Lozenge, "why this score" table, repo line. Live on the dev site.
+- Token (W3): optional, kvs.setSecret('repo-token'). Never returned; getConfig gives hasToken only.
+- Security (coordinator): the issue panel and the admin page now use different functions.
+  Panel function = getIssueImpact only. Admin function (admins only) = config, token, index.
+- Demo repo (W5): tools/make-demo-repo.js, 25 commits, SHOP-1 high 77, SHOP-2 medium 60, SHOP-3 low 25.
+- Open: the user pushes acme-shop-demo to a public GitHub repo and creates SHOP-1..6 in a Jira project with key SHOP (docs/DEMO.md). Then gate G2 can be checked.

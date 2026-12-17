@@ -1,6 +1,6 @@
 /**
  * Forge entry points. Owner: Coordinator. Glue only: no feature logic here.
- * manifest.yml handlers: index.resolver, index.indexWorker, index.rovoBlastRadius,
+ * manifest.yml handlers: index.resolver (issue panel), index.adminResolver, index.indexWorker, index.rovoBlastRadius,
  * index.rovoDependents, index.rovoOwners.
  */
 const Resolver = require('@forge/resolver').default;
@@ -20,10 +20,15 @@ const store = createGraphStore(kvs);
 const queue = new Queue({ key: QUEUE_KEY });
 const now = () => new Date().toISOString();
 
-// UI resolvers (admin page and issue panel)
-const resolverInstance = new Resolver();
-registerResolvers(resolverInstance, { store, queue, engine, now });
-exports.resolver = resolverInstance.getDefinitions();
+// UI resolvers. Two functions: the issue panel (any Jira user) can only read impact.
+// The admin page (Jira admins only) can change settings, the token and start an index.
+const deps = { store, queue, engine, kvs, now };
+const panelResolver = new Resolver();
+registerResolvers(panelResolver, deps, 'panel');
+exports.resolver = panelResolver.getDefinitions();
+const adminResolver = new Resolver();
+registerResolvers(adminResolver, deps, 'admin');
+exports.adminResolver = adminResolver.getDefinitions();
 
 // Queue consumer: download, parse and store one repository.
 exports.indexWorker = async (event) => {
@@ -33,8 +38,15 @@ exports.indexWorker = async (event) => {
     await engine.init?.();
     const { repo } = parseRepoUrl(body.repoUrl);
     const t0 = Date.now();
-    const { sources, stats } = await fetchSources(body.repoUrl, body.ref, fetch);
-    const commits = await fetchCommits(body.repoUrl, stats.ref || body.ref, fetch);
+    // Optional read-only token. Never log it.
+    let token;
+    try {
+      token = (await kvs.getSecret('repo-token')) || undefined;
+    } catch (e) {
+      token = undefined;
+    }
+    const { sources, stats } = await fetchSources(body.repoUrl, body.ref, fetch, { token });
+    const commits = await fetchCommits(body.repoUrl, stats.ref || body.ref, fetch, { token });
     const graph = engine.buildGraph({ repo, ref: stats.ref || body.ref || '', sources, commits });
     await store.saveGraph(graph);
     const seconds = Math.round((Date.now() - t0) / 100) / 10;

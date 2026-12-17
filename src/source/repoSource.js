@@ -44,8 +44,21 @@ function refPath(ref) {
   return String(ref).split('/').map(enc).join('/');
 }
 
-async function getJson(fetchFn, url) {
-  const res = await fetchFn(url);
+/**
+ * Request options for the optional token. No token: return undefined, so the call has no second argument.
+ * GitHub: Bearer token. Bitbucket: "user:app-password" uses Basic, any other token uses Bearer.
+ */
+function authOptions(token, provider) {
+  if (!token) return undefined;
+  const value =
+    provider === 'bitbucket' && token.includes(':')
+      ? `Basic ${Buffer.from(token).toString('base64')}`
+      : `Bearer ${token}`;
+  return { headers: { Authorization: value } };
+}
+
+async function getJson(fetchFn, url, opts) {
+  const res = opts ? await fetchFn(url, opts) : await fetchFn(url);
   if (!res.ok) {
     const err = new Error(`The request to ${url} failed with status ${res.status}.`);
     err.status = res.status;
@@ -54,14 +67,14 @@ async function getJson(fetchFn, url) {
   return res.json();
 }
 
-async function resolveRef(info, ref, fetchFn) {
+async function resolveRef(info, ref, fetchFn, opts) {
   if (ref) return ref;
   try {
     if (info.provider === 'bitbucket') {
-      const j = await getJson(fetchFn, `https://api.bitbucket.org/2.0/repositories/${info.owner}/${info.name}`);
+      const j = await getJson(fetchFn, `https://api.bitbucket.org/2.0/repositories/${info.owner}/${info.name}`, opts);
       if (j && j.mainbranch && j.mainbranch.name) return j.mainbranch.name;
     } else {
-      const j = await getJson(fetchFn, `https://api.github.com/repos/${info.owner}/${info.name}`);
+      const j = await getJson(fetchFn, `https://api.github.com/repos/${info.owner}/${info.name}`, opts);
       if (j && j.default_branch) return j.default_branch;
     }
   } catch (e) {
@@ -147,14 +160,15 @@ function keepPath(path) {
   return dot !== -1 && SUPPORTED_EXTENSIONS.includes(base.slice(dot).toLowerCase());
 }
 
-async function fetchSources(repoUrl, ref, fetchFn) {
+async function fetchSources(repoUrl, ref, fetchFn, options) {
   const info = parseRepoUrl(repoUrl);
-  const usedRef = await resolveRef(info, ref, fetchFn);
+  const opts = authOptions(options && options.token, info.provider);
+  const usedRef = await resolveRef(info, ref, fetchFn, opts);
   const url =
     info.provider === 'bitbucket'
       ? `https://bitbucket.org/${info.owner}/${info.name}/get/${refPath(usedRef)}.tar.gz`
       : `https://codeload.github.com/${info.owner}/${info.name}/tar.gz/${refPath(usedRef)}`;
-  const res = await fetchFn(url);
+  const res = opts ? await fetchFn(url, opts) : await fetchFn(url);
   if (!res.ok) throw new Error(`The archive download failed with status ${res.status}. Check that the repository is public and the branch exists.`);
   const len = res.headers && res.headers.get ? Number(res.headers.get('content-length')) : 0;
   if (len > LIMITS.MAX_ARCHIVE_BYTES) {
@@ -235,13 +249,13 @@ async function fetchDetails(commits, max, loadFiles) {
   });
 }
 
-async function fetchBitbucketCommits(info, ref, fetchFn) {
+async function fetchBitbucketCommits(info, ref, fetchFn, opts) {
   const base = `https://api.bitbucket.org/2.0/repositories/${info.owner}/${info.name}`;
   const commits = [];
   let url = ref === 'HEAD' ? `${base}/commits?pagelen=50` : `${base}/commits/${refPath(ref)}?pagelen=50`;
   try {
     while (url && commits.length < LIMITS.MAX_COMMITS) {
-      const j = await getJson(fetchFn, url);
+      const j = await getJson(fetchFn, url, opts);
       for (const v of j.values || []) {
         if (commits.length >= LIMITS.MAX_COMMITS) break;
         const a = v.author || {};
@@ -264,7 +278,7 @@ async function fetchBitbucketCommits(info, ref, fetchFn) {
     let next = `${base}/diffstat/${enc(c.hash)}?pagelen=100`;
     let pages = 0;
     while (next && pages++ < 3) {
-      const j = await getJson(fetchFn, next);
+      const j = await getJson(fetchFn, next, opts);
       for (const d of j.values || []) {
         const p = (d.new && d.new.path) || (d.old && d.old.path);
         if (p) files.push(p);
@@ -276,11 +290,11 @@ async function fetchBitbucketCommits(info, ref, fetchFn) {
   return commits;
 }
 
-async function fetchGithubCommits(info, ref, fetchFn) {
+async function fetchGithubCommits(info, ref, fetchFn, opts) {
   const base = `https://api.github.com/repos/${info.owner}/${info.name}`;
   const commits = [];
   try {
-    const list = await getJson(fetchFn, `${base}/commits?sha=${enc(ref)}&per_page=100`);
+    const list = await getJson(fetchFn, `${base}/commits?sha=${enc(ref)}&per_page=100`, opts);
     for (const v of list) {
       if (commits.length >= LIMITS.MAX_COMMITS) break;
       const c = v.commit || {};
@@ -297,18 +311,19 @@ async function fetchGithubCommits(info, ref, fetchFn) {
     return commits;
   }
   await fetchDetails(commits, GH_DETAIL_MAX, async (c) => {
-    const j = await getJson(fetchFn, `${base}/commits/${enc(c.hash)}`);
+    const j = await getJson(fetchFn, `${base}/commits/${enc(c.hash)}`, opts);
     return (j.files || []).map((f) => f.filename).filter(Boolean);
   });
   return commits;
 }
 
-async function fetchCommits(repoUrl, ref, fetchFn) {
+async function fetchCommits(repoUrl, ref, fetchFn, options) {
   const info = parseRepoUrl(repoUrl);
-  const usedRef = await resolveRef(info, ref, fetchFn);
+  const opts = authOptions(options && options.token, info.provider);
+  const usedRef = await resolveRef(info, ref, fetchFn, opts);
   return info.provider === 'bitbucket'
-    ? fetchBitbucketCommits(info, usedRef, fetchFn)
-    : fetchGithubCommits(info, usedRef, fetchFn);
+    ? fetchBitbucketCommits(info, usedRef, fetchFn, opts)
+    : fetchGithubCommits(info, usedRef, fetchFn, opts);
 }
 
 module.exports = { parseRepoUrl, fetchSources, fetchCommits, readTar };
