@@ -1,0 +1,288 @@
+'use strict';
+/**
+ * README: Forge SQL store for CodeGraph v2.
+ *
+ * Tables (see schema.js; created by migrationRunner):
+ *   sources         One row per source (one solution). `active_version` = the uploadId that is live now.
+ *   uploads         One row per upload in progress: sourceId, total chunks, meta (chunk 0), start time.
+ *   upload_chunks   One row per chunk received: (upload_id, idx). A repeated chunk does not add a row.
+ *   nodes           Code members. PK (version, id_hash). `id_hash` = SHA-1 of the node id; the full id is in `id` (TEXT).
+ *   edges           Edges. PK (version, from_hash, to_hash, type). Index idx_edges_to gives the callers lookup.
+ *                   The PK prefix (version, from_hash) gives the callees lookup.
+ *   commits         Recent git commits. PK (version, sha). issue_keys and files are JSON text.
+ *   commit_methods  Issue key -> node: (version, sha, issue_key, node_hash). Index idx_cm_issue.
+ *
+ * `version` = the uploadId. A new upload writes rows under a new version. Readers join sources.active_version,
+ * so they never see a half-written upload. Activation is one statement (upsert of sources.active_version).
+ * After it, the rows of the old version are deleted. Every row also has `chunk_idx`, so a retried chunk
+ * deletes its own old rows and writes them again (safe retry).
+ * All user data goes in bound parameters. SQL text holds only fixed words, `?` marks and clamped integers.
+ * Rows are inserted in batches of at most `batchRows` rows (default 300) and `maxStatementChars` characters.
+ *
+ * The `sql` object is an argument (the real one is `require('@forge/sql').sql`), so tests can fake it.
+ *
+ * STORE INTERFACE: same as memoryStore.js.
+ */
+const { LIMITS } = require('../../contracts/graph-v2');
+const { migrate } = require('./schema');
+const { hashId, clampInt, normalizeNode, likePattern } = require('./util');
+
+const NODE_COLS =
+  'n.id AS id, n.source_id AS source_id, n.name AS name, n.cls AS cls, n.ns AS ns, n.layer AS layer, n.kind AS kind, ' +
+  'n.file AS file, n.line AS line, n.line_end AS line_end, n.route AS route, n.role AS role, n.summary AS summary, n.hash AS hash';
+
+const numOrNull = (v) => (v === null || v === undefined ? null : Number(v));
+const mapNode = (r) => ({
+  id: r.id, sourceId: r.source_id, name: r.name, cls: r.cls, ns: r.ns, layer: r.layer, kind: r.kind,
+  file: r.file || '', line: numOrNull(r.line), lineEnd: numOrNull(r.line_end),
+  route: r.route === undefined ? null : r.route, role: r.role === undefined ? null : r.role,
+  summary: r.summary === undefined ? null : r.summary, hash: r.hash || '',
+});
+const parseJson = (t, dflt) => { try { return t ? JSON.parse(t) : dflt; } catch (e) { return dflt; } };
+const marks = (n) => new Array(n).fill('?').join(',');
+const chunkArray = (arr, size) => { const out = []; for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size)); return out; };
+
+function createForgeSqlStore({ sql, migrationRunner, now, batchRows = 300, maxStatementChars = 500000 }) {
+  const clock = now || (() => Date.now());
+  let ready = null;
+
+  /** Run the migrations one time per process. Public methods call it first. */
+  const init = () => {
+    if (!ready) {
+      ready = (migrationRunner ? migrate(migrationRunner) : Promise.resolve()).catch((e) => { ready = null; throw e; });
+    }
+    return ready;
+  };
+
+  const run = async (text, params = []) => {
+    const res = await sql.prepare(text).bindParams(...params).execute();
+    return (res && res.rows) || [];
+  };
+
+  /** Insert rows in batches. `head` ends before VALUES. `tail` is fixed SQL after the value lists. */
+  async function batchInsert(head, rows, tail = '') {
+    let batch = [];
+    let chars = 0;
+    const flush = async () => {
+      if (!batch.length) return;
+      const text = `${head} VALUES ${batch.map((r) => `(${marks(r.length)})`).join(',')}${tail}`;
+      await run(text, batch.flat());
+      batch = [];
+      chars = 0;
+    };
+    for (const r of rows) {
+      const size = r.reduce((a, v) => a + (typeof v === 'string' ? v.length : 8), 0);
+      if (batch.length && (batch.length >= batchRows || chars + size > maxStatementChars)) await flush();
+      batch.push(r);
+      chars += size;
+    }
+    await flush();
+  }
+
+  const DATA_TABLES = ['nodes', 'edges', 'commits', 'commit_methods'];
+  async function deleteVersion(version) {
+    for (const t of DATA_TABLES) await run(`DELETE FROM ${t} WHERE version = ?`, [version]);
+  }
+  async function dropUpload(uploadId) {
+    await run('DELETE FROM upload_chunks WHERE upload_id = ?', [uploadId]);
+    await run('DELETE FROM uploads WHERE upload_id = ?', [uploadId]);
+  }
+  async function purgeExpired(nowMs) {
+    const cutoff = nowMs - LIMITS.UPLOAD_TTL_MINUTES * 60 * 1000;
+    const old = await run('SELECT upload_id FROM uploads WHERE started_at < ?', [cutoff]);
+    for (const r of old) { await deleteVersion(r.upload_id); await dropUpload(r.upload_id); }
+  }
+
+  async function ingestChunk(chunk, nowMs) {
+    await init();
+    const t = nowMs === undefined ? clock() : nowMs;
+    const { uploadId, sourceId, index, total } = chunk;
+    await purgeExpired(t);
+
+    // Retry of the last chunk after activation: report success, change nothing.
+    const live = await run('SELECT active_version FROM sources WHERE source_id = ?', [sourceId]);
+    if (live.length && live[0].active_version === uploadId) return { ok: true, received: total, total, activated: true };
+
+    await run('INSERT IGNORE INTO uploads (upload_id, source_id, total, meta, started_at) VALUES (?, ?, ?, NULL, ?)', [uploadId, sourceId, total, t]);
+    const up = (await run('SELECT source_id, total FROM uploads WHERE upload_id = ?', [uploadId]))[0];
+    if (!up || up.source_id !== sourceId || Number(up.total) !== total) {
+      return { ok: false, received: 0, total: up ? Number(up.total) : total, activated: false, error: 'total or sourceId differs from earlier chunk' };
+    }
+    if (index === 0 && chunk.meta) await run('UPDATE uploads SET meta = ? WHERE upload_id = ?', [JSON.stringify(chunk.meta), uploadId]);
+
+    // A repeated chunk replaces the old copy.
+    const seen = await run('SELECT idx FROM upload_chunks WHERE upload_id = ? AND idx = ?', [uploadId, index]);
+    if (seen.length) for (const tb of DATA_TABLES) await run(`DELETE FROM ${tb} WHERE version = ? AND chunk_idx = ?`, [uploadId, index]);
+
+    const nodes = (chunk.nodes || []).map(normalizeNode);
+    await batchInsert(
+      'REPLACE INTO nodes (version, id_hash, chunk_idx, source_id, id, name, cls, ns, layer, kind, file, line, line_end, route, role, summary, hash)',
+      nodes.map((n) => [uploadId, hashId(n.id), index, sourceId, n.id, n.name, n.cls, n.ns, n.layer, n.kind, n.file, n.line, n.lineEnd, n.route, n.role, n.summary, n.hash])
+    );
+    await batchInsert(
+      'INSERT IGNORE INTO edges (version, from_hash, to_hash, type, chunk_idx, source_id)',
+      (chunk.edges || []).map((e) => [uploadId, hashId(e.from), hashId(e.to), e.type, index, sourceId])
+    );
+    const commits = chunk.commits || [];
+    await batchInsert(
+      'REPLACE INTO commits (version, sha, chunk_idx, source_id, author, date, message, issue_keys, files)',
+      commits.map((c) => [uploadId, c.sha, index, sourceId, c.author || '', c.date || '', c.message || '', JSON.stringify(c.issueKeys || []), JSON.stringify(c.files || [])])
+    );
+    const cm = [];
+    for (const c of commits) for (const k of c.issueKeys || []) for (const m of c.methods || []) cm.push([uploadId, c.sha, k, hashId(m), index, sourceId]);
+    await batchInsert('INSERT IGNORE INTO commit_methods (version, sha, issue_key, node_hash, chunk_idx, source_id)', cm);
+
+    await run('INSERT IGNORE INTO upload_chunks (upload_id, idx, received_at) VALUES (?, ?, ?)', [uploadId, index, t]);
+    const cnt = await run('SELECT COUNT(*) AS c FROM upload_chunks WHERE upload_id = ?', [uploadId]);
+    const received = Number(cnt[0] && (cnt[0].c !== undefined ? cnt[0].c : cnt[0]['COUNT(*)'])) || 0;
+    if (received < total) return { ok: true, received, total, activated: false };
+
+    // All chunks are stored. Make the new version live in one statement, then delete the old version.
+    const metaRow = (await run('SELECT meta FROM uploads WHERE upload_id = ?', [uploadId]))[0];
+    const meta = parseJson(metaRow && metaRow.meta, null);
+    if (!meta || !meta.productId) return { ok: false, received, total, activated: false, error: 'meta with productId is missing' };
+    const oldVersion = live.length ? live[0].active_version : null;
+    await run(
+      'INSERT INTO sources (source_id, product_id, active_version, meta, updated_at) VALUES (?, ?, ?, ?, ?) ' +
+        'ON DUPLICATE KEY UPDATE product_id = VALUES(product_id), active_version = VALUES(active_version), meta = VALUES(meta), updated_at = VALUES(updated_at)',
+      [sourceId, meta.productId, uploadId, JSON.stringify(meta), new Date(t).toISOString()]
+    );
+    if (oldVersion && oldVersion !== uploadId) await deleteVersion(oldVersion);
+    await dropUpload(uploadId);
+    return { ok: true, received, total, activated: true };
+  }
+
+  async function listSources() {
+    await init();
+    const rows = await run('SELECT source_id, product_id, active_version, meta, updated_at FROM sources ORDER BY source_id');
+    return rows.map((r) => ({ sourceId: r.source_id, productId: r.product_id, activeVersion: r.active_version, meta: parseJson(r.meta, null), updatedAt: r.updated_at }));
+  }
+
+  /** Active-version join with optional scope. Adds bound parameters to `params`. */
+  function scopeJoin(scope, params) {
+    let s = ' JOIN sources s ON s.active_version = n.version';
+    if (scope && scope.sourceId) { s += ' AND s.source_id = ?'; params.push(scope.sourceId); }
+    if (scope && scope.productId) { s += ' AND s.product_id = ?'; params.push(scope.productId); }
+    return s;
+  }
+
+  async function findNodes(text, limit = LIMITS.FIND_MAX, scope = {}) {
+    await init();
+    const max = clampInt(limit, 1, LIMITS.FIND_MAX, LIMITS.FIND_MAX);
+    const params = [];
+    const join = scopeJoin(scope, params);
+    const pat = likePattern(String(text).toLowerCase());
+    const like = (c) => `LOWER(${c}) LIKE ? ESCAPE '\\\\'`;
+    params.push(pat, pat, pat, pat, String(text).toLowerCase());
+    const rows = await run(
+      `SELECT ${NODE_COLS} FROM nodes n${join} WHERE (${like('n.id')} OR ${like('n.name')} OR ${like('n.cls')} OR ${like('n.route')}) ` +
+        `ORDER BY CASE WHEN LOWER(n.name) = ? THEN 0 ELSE 1 END, LOWER(n.cls), LOWER(n.name) LIMIT ${max}`,
+      params
+    );
+    return rows.map(mapNode);
+  }
+
+  async function getNode(id, scope = {}) {
+    await init();
+    const params = [];
+    const join = scopeJoin(scope, params);
+    params.push(hashId(id));
+    const rows = await run(`SELECT ${NODE_COLS} FROM nodes n${join} WHERE n.id_hash = ?`, params);
+    return rows.map(mapNode);
+  }
+
+  async function getNodesByLayer(layer, limit = LIMITS.LAYER_MAP_MAX, scope = {}) {
+    await init();
+    const max = clampInt(limit, 1, LIMITS.LAYER_MAP_MAX, LIMITS.LAYER_MAP_MAX);
+    const params = [];
+    const join = scopeJoin(scope, params);
+    params.push(String(layer).toLowerCase());
+    const rows = await run(`SELECT ${NODE_COLS} FROM nodes n${join} WHERE LOWER(n.layer) = ? ORDER BY LOWER(n.cls), LOWER(n.name) LIMIT ${max}`, params);
+    return rows.map(mapNode);
+  }
+
+  async function getAllActiveNodes(scope = {}) {
+    await init();
+    const out = [];
+    const page = 2000;
+    for (let offset = 0; ; offset += page) {
+      const params = [];
+      const join = scopeJoin(scope, params);
+      const rows = await run(`SELECT ${NODE_COLS} FROM nodes n${join} ORDER BY n.version, n.id_hash LIMIT ${page} OFFSET ${offset}`, params);
+      for (const r of rows) out.push(mapNode(r));
+      if (rows.length < page) break;
+    }
+    return out;
+  }
+
+  /** One query per call for up to 300 ids. Includes interface resolution like the C# repository. */
+  async function getNeighbors(ids, direction, sourceId) {
+    await init();
+    if (!ids.length) return [];
+    const callers = direction === 'callers';
+    const byHash = new Map(ids.map((id) => [hashId(id), id]));
+    const out = [];
+    for (const part of chunkArray([...byHash.keys()], 300)) {
+      const m = marks(part.length);
+      const direct = callers
+        ? `SELECT ${NODE_COLS}, e.type AS edge_type, e.to_hash AS via_hash FROM edges e ` +
+          'JOIN sources s ON s.source_id = ? AND s.active_version = e.version ' +
+          `JOIN nodes n ON n.version = e.version AND n.id_hash = e.from_hash WHERE e.to_hash IN (${m})`
+        : `SELECT ${NODE_COLS}, e.type AS edge_type, e.from_hash AS via_hash FROM edges e ` +
+          'JOIN sources s ON s.source_id = ? AND s.active_version = e.version ' +
+          `JOIN nodes n ON n.version = e.version AND n.id_hash = e.to_hash WHERE e.from_hash IN (${m})`;
+      const resolved = callers
+        ? `SELECT ${NODE_COLS}, 'calls' AS edge_type, impl.from_hash AS via_hash FROM edges impl ` +
+          'JOIN sources s ON s.source_id = ? AND s.active_version = impl.version ' +
+          "JOIN edges c ON c.version = impl.version AND c.to_hash = impl.to_hash AND c.type = 'calls' " +
+          `JOIN nodes n ON n.version = impl.version AND n.id_hash = c.from_hash WHERE impl.type = 'implements' AND impl.from_hash IN (${m})`
+        : `SELECT ${NODE_COLS}, 'implements' AS edge_type, called.from_hash AS via_hash FROM edges called ` +
+          'JOIN sources s ON s.source_id = ? AND s.active_version = called.version ' +
+          "JOIN edges im ON im.version = called.version AND im.to_hash = called.to_hash AND im.type = 'implements' " +
+          `JOIN nodes n ON n.version = called.version AND n.id_hash = im.from_hash WHERE called.type = 'calls' AND called.from_hash IN (${m})`;
+      const rows = await run(`${direct} UNION ALL ${resolved}`, [sourceId, ...part, sourceId, ...part]);
+      for (const r of rows) out.push({ node: mapNode(r), edgeType: r.edge_type, viaId: byHash.get(r.via_hash) });
+    }
+    // Remove duplicates and keep the order of the requested ids.
+    const order = new Map(ids.map((id, i) => [id, i]));
+    const seen = new Set();
+    return out
+      .filter((r) => { const k = r.viaId + '\u0000' + r.node.id + '\u0000' + r.edgeType; if (seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a, b) => order.get(a.viaId) - order.get(b.viaId));
+  }
+
+  async function getCommitsByIssue(issueKey, scope = {}) {
+    await init();
+    const params = [];
+    let join = ' JOIN sources s ON s.active_version = c.version';
+    if (scope.sourceId) { join += ' AND s.source_id = ?'; params.push(scope.sourceId); }
+    if (scope.productId) { join += ' AND s.product_id = ?'; params.push(scope.productId); }
+    // issue_keys holds a JSON array, so the key sits between double quotes.
+    params.push('%"' + String(issueKey).replace(/[\\%_]/g, (ch) => '\\' + ch) + '"%');
+    const commits = await run(
+      `SELECT c.sha, c.author, c.date, c.message, c.issue_keys, c.files, c.source_id, c.version FROM commits c${join} ` +
+        `WHERE c.issue_keys LIKE ? ESCAPE '\\\\' ORDER BY c.date DESC LIMIT ${LIMITS.MAX_COMMITS}`,
+      params
+    );
+    if (!commits.length) return [];
+    const methods = new Map();
+    for (const part of chunkArray(commits, 200)) {
+      const rows = await run(
+        'SELECT cm.sha AS sha, cm.source_id AS source_id, n.id AS id FROM commit_methods cm ' +
+          'JOIN sources s ON s.active_version = cm.version AND s.source_id = cm.source_id ' +
+          'JOIN nodes n ON n.version = cm.version AND n.id_hash = cm.node_hash ' +
+          `WHERE cm.issue_key = ? AND cm.sha IN (${marks(part.length)})`,
+        [issueKey, ...part.map((c) => c.sha)]
+      );
+      for (const r of rows) { const k = r.source_id + '\u0000' + r.sha; (methods.get(k) || methods.set(k, []).get(k)).push(r.id); }
+    }
+    return commits.map((c) => ({
+      sha: c.sha, author: c.author, date: c.date, message: c.message, issueKeys: parseJson(c.issue_keys, []),
+      files: parseJson(c.files, []), sourceId: c.source_id, methods: methods.get(c.source_id + '\u0000' + c.sha) || [],
+    }));
+  }
+
+  return { init, ingestChunk, listSources, findNodes, getNode, getNeighbors, getNodesByLayer, getAllActiveNodes, getCommitsByIssue };
+}
+
+module.exports = { createForgeSqlStore };

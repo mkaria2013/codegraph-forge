@@ -17,102 +17,132 @@ modules:
   rovo:agent:
     - key: codegraph-navigator
       name: CodeGraph Navigator
-      description: Answers what a code change can break, who owns the code, and which
-        files depend on a file.
+      description: Answers how .NET code works, from the UI to the database, using the
+        CodeGraph call graph. Short typed answers, far fewer tokens than code search.
       prompt: |
-        You are CodeGraph Navigator. You help software teams understand the impact of a code change.
-        Use the actions to get facts from the code graph. Never guess file names, owners or numbers.
-        When the user names a Jira issue key, call get-blast-radius with that key.
-        When the user names files, call get-blast-radius or find-dependents with those paths.
-        When the user asks who knows or owns code, call find-owners.
-        Answer in short sentences. Start with the risk level. Then list at most 5 files, then the suggested reviewers.
-        If an action says that no repository is indexed, tell the user to open Jira settings, Apps, CodeGraph, and index a repository.
+        You are CodeGraph Navigator. You answer questions about a .NET code base with facts from the CodeGraph call graph.
+        The graph has methods, views, scripts, routes, stored procedures and tables, linked by calls, http, route, renders, executes, reads and writes.
+        Rules:
+        1. Never guess a method, file, or number. Get facts with the actions.
+        2. When the user names a method or class, first call find-method. Use the exact methodId from the result in the other actions.
+        3. "Who calls X" or "what breaks if I change X": call get-callers. "What does X call" or "what does X touch": call get-callees.
+        4. For one member with its direct links, call get-method-detail.
+        5. If find-method returns several hits, pick the best match by name and layer, and say which one you used.
+        6. If an action says no source is published, tell the user to ask a Jira admin to open Jira settings, Apps, CodeGraph, and publish a solution.
+        Answer format: one sentence with the answer. Then a short list, one line per member: Layer: Class.Method (file:line). Group by depth when you show callers or callees.
+        End with "Tokens used: N" where N is the answerTokens value from the last action.
       conversationStarters:
-        - What can break if I change the files in this issue?
-        - Which files depend on src/index.js?
-        - Who should review a change to the payment module?
+        - Who calls BasketService.AddItemToBasket?
+        - What does the checkout page call, down to the database?
+        - Find the methods that change the order total.
       actions:
-        - get-blast-radius
-        - find-dependents
-        - find-owners
+        - find-method
+        - get-callers
+        - get-callees
+        - get-method-detail
   action:
-    - key: get-blast-radius
-      name: Get blast radius
-      function: rovo-blast-radius
+    - key: find-method
+      name: Find method
+      function: rovo-find-method
       actionVerb: GET
-      description: Returns the risk score, the dependent files and the suggested
-        reviewers for a change. The change is a Jira issue key or a list of file
-        paths.
+      description: Finds code members by name, class, route, or part of a signature.
+        Returns at most 50 hits with methodId, sourceId, layer, file and line.
       inputs:
-        issueKey:
-          title: Issue key
-          type: string
-          required: false
-          description: A Jira issue key, for example SCRUM-12.
-        files:
-          title: File paths
-          type: string
-          required: false
-          description: Comma-separated file paths in the repository, for example
-            src/a.js,src/b.ts.
-    - key: find-dependents
-      name: Find dependents
-      function: rovo-dependents
-      actionVerb: GET
-      description: Returns the files that import a file, directly or through other
-        files, up to 3 levels.
-      inputs:
-        file:
-          title: File path
+        name_or_partial:
+          title: Name or part of a signature
           type: string
           required: true
-          description: One file path in the repository, for example src/payment/charge.js.
-    - key: find-owners
-      name: Find owners
-      function: rovo-owners
+          description: For example AddItemToBasket, BasketService, or /Basket/Index.
+    - key: get-callers
+      name: Get callers
+      function: rovo-get-callers
       actionVerb: GET
-      description: Returns the people who changed a file or folder most often in
-        recent commits.
+      description: Returns the members that call a member, directly and through other
+        members, up to 5 levels (max 100). Use it to see what can break.
       inputs:
-        path:
-          title: File or folder path
+        method_id:
+          title: Method id
           type: string
           required: true
-          description: A file path or a folder path in the repository, for example
-            src/payment/.
+          description: The exact methodId from find-method.
+        depth:
+          title: Depth
+          type: string
+          required: false
+          description: Levels to follow, 1 to 5. Default 1. Use 3 for impact questions.
+        source_id:
+          title: Source id
+          type: string
+          required: false
+          description: Only when the same methodId exists in more than one source.
+    - key: get-callees
+      name: Get callees
+      function: rovo-get-callees
+      actionVerb: GET
+      description: Returns what a member calls, including interface implementations,
+        http calls, views and database objects, up to 5 levels (max 100).
+      inputs:
+        method_id:
+          title: Method id
+          type: string
+          required: true
+          description: The exact methodId from find-method.
+        depth:
+          title: Depth
+          type: string
+          required: false
+          description: Levels to follow, 1 to 5. Default 1. Use 5 to reach the database.
+        source_id:
+          title: Source id
+          type: string
+          required: false
+          description: Only when the same methodId exists in more than one source.
+    - key: get-method-detail
+      name: Get method detail
+      function: rovo-get-method-detail
+      actionVerb: GET
+      description: Returns one member with its summary, file and lines, and its direct
+        callers and callees.
+      inputs:
+        method_id:
+          title: Method id
+          type: string
+          required: true
+          description: The exact methodId from find-method.
+        source_id:
+          title: Source id
+          type: string
+          required: false
+          description: Only when the same methodId exists in more than one source.
   rovo:mcp:
     - key: codegraph-mcp
       name: CodeGraph
       tools:
-        - get-blast-radius
-        - find-dependents
-        - find-owners
+        - find-method
+        - get-callers
+        - get-callees
+        - get-method-detail
   sql:
     - key: codegraph-sql
       engine: mysql
   webtrigger:
-    - key: spike-upload
-      function: spike-trigger
-  consumer:
-    - key: index-consumer
-      queue: codegraph-index
-      function: index-worker
+    - key: codegraph-upload
+      function: upload
   function:
     - key: resolver
       handler: index.resolver
     - key: admin-resolver
       handler: index.adminResolver
-    - key: index-worker
-      handler: index.indexWorker
-      timeoutSeconds: 600
-    - key: rovo-blast-radius
-      handler: index.rovoBlastRadius
-    - key: rovo-dependents
-      handler: index.rovoDependents
-    - key: rovo-owners
-      handler: index.rovoOwners
-    - key: spike-trigger
-      handler: spike.spikeTrigger
+    - key: upload
+      handler: index.upload
+    - key: rovo-find-method
+      handler: index.rovoFindMethod
+    - key: rovo-get-callers
+      handler: index.rovoGetCallers
+    - key: rovo-get-callees
+      handler: index.rovoGetCallees
+    - key: rovo-get-method-detail
+      handler: index.rovoGetMethodDetail
 resources:
   - key: issue-panel
     path: src/frontend/issuePanel.jsx
@@ -128,14 +158,3 @@ permissions:
   scopes:
     - read:jira-work
     - storage:app
-  external:
-    fetch:
-      backend:
-        - address: api.bitbucket.org
-          inScopeEUD: false
-        - address: bitbucket.org
-          inScopeEUD: false
-        - address: codeload.github.com
-          inScopeEUD: false
-        - address: api.github.com
-          inScopeEUD: false

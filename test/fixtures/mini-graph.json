@@ -1,0 +1,347 @@
+{
+ "meta": {
+  "productId": "shop",
+  "sourceId": "shop-web",
+  "solution": "Shop.sln",
+  "ref": "main",
+  "generatedAt": "2026-12-18T00:00:00Z",
+  "tool": "CodeGraph test",
+  "counts": {
+   "nodes": 15,
+   "edges": 14,
+   "commits": 2
+  }
+ },
+ "nodes": [
+  {
+   "id": "basket.js::addToBasket",
+   "name": "addToBasket",
+   "cls": "basket.js",
+   "ns": "Shop",
+   "layer": "Script",
+   "kind": "Script",
+   "file": "wwwroot/js/basket.js",
+   "line": 12,
+   "lineEnd": 22,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h22addToBasket"
+  },
+  {
+   "id": "Basket/Index.cshtml",
+   "name": "Index",
+   "cls": "Basket/Index.cshtml",
+   "ns": "Shop",
+   "layer": "View",
+   "kind": "View",
+   "file": "Views/Basket/Index.cshtml",
+   "line": 1,
+   "lineEnd": 11,
+   "route": "/Basket/Index",
+   "role": null,
+   "summary": null,
+   "hash": "h19Index"
+  },
+  {
+   "id": "Shop.Web.BasketController.Index()",
+   "name": "Index",
+   "cls": "BasketController",
+   "ns": "Shop",
+   "layer": "Controller",
+   "kind": "Method",
+   "file": "Controllers/BasketController.cs",
+   "line": 20,
+   "lineEnd": 30,
+   "route": "/Basket/Index",
+   "role": null,
+   "summary": "Shows the basket.",
+   "hash": "h33Index"
+  },
+  {
+   "id": "Shop.Web.BasketController.AddItem(System.Int32)",
+   "name": "AddItem",
+   "cls": "BasketController",
+   "ns": "Shop",
+   "layer": "Controller",
+   "kind": "Method",
+   "file": "Controllers/BasketController.cs",
+   "line": 34,
+   "lineEnd": 44,
+   "route": "/Basket/AddItem",
+   "role": null,
+   "summary": null,
+   "hash": "h47AddItem"
+  },
+  {
+   "id": "Shop.Core.IBasketService.AddItem(System.Int32)",
+   "name": "AddItem",
+   "cls": "IBasketService",
+   "ns": "Shop",
+   "layer": "Service",
+   "kind": "Method",
+   "file": "Services/IBasketService.cs",
+   "line": 8,
+   "lineEnd": 18,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h46AddItem"
+  },
+  {
+   "id": "Shop.Core.BasketService.AddItem(System.Int32)",
+   "name": "AddItem",
+   "cls": "BasketService",
+   "ns": "Shop",
+   "layer": "Service",
+   "kind": "Method",
+   "file": "Services/BasketService.cs",
+   "line": 25,
+   "lineEnd": 35,
+   "route": null,
+   "role": null,
+   "summary": "Adds an item to the basket.",
+   "hash": "h45AddItem"
+  },
+  {
+   "id": "Shop.Core.BasketService.GetBasket()",
+   "name": "GetBasket",
+   "cls": "BasketService",
+   "ns": "Shop",
+   "layer": "Service",
+   "kind": "Method",
+   "file": "Services/BasketService.cs",
+   "line": 50,
+   "lineEnd": 60,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h35GetBasket"
+  },
+  {
+   "id": "Shop.Data.BasketRepository.Add(System.Int32)",
+   "name": "Add",
+   "cls": "BasketRepository",
+   "ns": "Shop",
+   "layer": "Repository",
+   "kind": "Method",
+   "file": "Data/BasketRepository.cs",
+   "line": 15,
+   "lineEnd": 25,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h44Add"
+  },
+  {
+   "id": "Shop.Data.BasketRepository.Load()",
+   "name": "Load",
+   "cls": "BasketRepository",
+   "ns": "Shop",
+   "layer": "Repository",
+   "kind": "Method",
+   "file": "Data/BasketRepository.cs",
+   "line": 40,
+   "lineEnd": 50,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h33Load"
+  },
+  {
+   "id": "Shop.Data.CatalogRepository.Find(System.String)",
+   "name": "Find",
+   "cls": "CatalogRepository",
+   "ns": "Shop",
+   "layer": "Repository",
+   "kind": "Method",
+   "file": "Data/CatalogRepository.cs",
+   "line": 9,
+   "lineEnd": 19,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h47Find"
+  },
+  {
+   "id": "proc:dbo.usp_AddBasketItem",
+   "name": "usp_AddBasketItem",
+   "cls": "dbo",
+   "ns": "Shop",
+   "layer": "Procedure",
+   "kind": "Procedure",
+   "file": "Sql/usp_AddBasketItem.sql",
+   "line": 1,
+   "lineEnd": 11,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h26usp_AddBasketItem"
+  },
+  {
+   "id": "proc:dbo.usp_GetBasket",
+   "name": "usp_GetBasket",
+   "cls": "dbo",
+   "ns": "Shop",
+   "layer": "Procedure",
+   "kind": "Procedure",
+   "file": "Sql/usp_GetBasket.sql",
+   "line": 1,
+   "lineEnd": 11,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h22usp_GetBasket"
+  },
+  {
+   "id": "table:dbo.Basket",
+   "name": "Basket",
+   "cls": "dbo",
+   "ns": "Shop",
+   "layer": "Table",
+   "kind": "Table",
+   "file": "Sql/Basket.sql",
+   "line": 1,
+   "lineEnd": 11,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h16Basket"
+  },
+  {
+   "id": "table:dbo.BasketItem",
+   "name": "BasketItem",
+   "cls": "dbo",
+   "ns": "Shop",
+   "layer": "Table",
+   "kind": "Table",
+   "file": "Sql/BasketItem.sql",
+   "line": 1,
+   "lineEnd": 11,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h20BasketItem"
+  },
+  {
+   "id": "Shop.Web.Program.Main(System.String[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx])",
+   "name": "Main",
+   "cls": "Program",
+   "ns": "Shop",
+   "layer": "Controller",
+   "kind": "Method",
+   "file": "Program.cs",
+   "line": 5,
+   "lineEnd": 15,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "h338Main"
+  }
+ ],
+ "edges": [
+  {
+   "from": "basket.js::addToBasket",
+   "to": "Shop.Web.BasketController.AddItem(System.Int32)",
+   "type": "http"
+  },
+  {
+   "from": "Basket/Index.cshtml",
+   "to": "Shop.Web.BasketController.Index()",
+   "type": "route"
+  },
+  {
+   "from": "Shop.Web.BasketController.Index()",
+   "to": "Basket/Index.cshtml",
+   "type": "renders"
+  },
+  {
+   "from": "Shop.Web.BasketController.AddItem(System.Int32)",
+   "to": "Shop.Core.IBasketService.AddItem(System.Int32)",
+   "type": "calls"
+  },
+  {
+   "from": "Shop.Core.BasketService.AddItem(System.Int32)",
+   "to": "Shop.Core.IBasketService.AddItem(System.Int32)",
+   "type": "implements"
+  },
+  {
+   "from": "Shop.Web.BasketController.Index()",
+   "to": "Shop.Core.BasketService.GetBasket()",
+   "type": "calls"
+  },
+  {
+   "from": "Shop.Core.BasketService.AddItem(System.Int32)",
+   "to": "Shop.Data.BasketRepository.Add(System.Int32)",
+   "type": "calls"
+  },
+  {
+   "from": "Shop.Core.BasketService.GetBasket()",
+   "to": "Shop.Data.BasketRepository.Load()",
+   "type": "calls"
+  },
+  {
+   "from": "Shop.Data.BasketRepository.Add(System.Int32)",
+   "to": "proc:dbo.usp_AddBasketItem",
+   "type": "executes"
+  },
+  {
+   "from": "Shop.Data.BasketRepository.Load()",
+   "to": "proc:dbo.usp_GetBasket",
+   "type": "executes"
+  },
+  {
+   "from": "proc:dbo.usp_AddBasketItem",
+   "to": "table:dbo.BasketItem",
+   "type": "writes"
+  },
+  {
+   "from": "proc:dbo.usp_GetBasket",
+   "to": "table:dbo.Basket",
+   "type": "reads"
+  },
+  {
+   "from": "proc:dbo.usp_GetBasket",
+   "to": "table:dbo.BasketItem",
+   "type": "reads"
+  },
+  {
+   "from": "table:dbo.Basket",
+   "to": "table:dbo.BasketItem",
+   "type": "joins"
+  }
+ ],
+ "commits": [
+  {
+   "sha": "a1b2c3d4",
+   "author": "Ada",
+   "date": "2026-12-01T10:00:00Z",
+   "message": "SHOP-12 add basket item",
+   "issueKeys": [
+    "SHOP-12"
+   ],
+   "files": [
+    "Services/BasketService.cs"
+   ],
+   "methods": [
+    "Shop.Core.BasketService.AddItem(System.Int32)"
+   ]
+  },
+  {
+   "sha": "e5f6a7b8",
+   "author": "Bo",
+   "date": "2026-12-02T10:00:00Z",
+   "message": "SHOP-12 fix basket load",
+   "issueKeys": [
+    "SHOP-12",
+    "SHOP-15"
+   ],
+   "files": [
+    "Data/BasketRepository.cs"
+   ],
+   "methods": [
+    "Shop.Data.BasketRepository.Load()"
+   ]
+  }
+ ]
+}

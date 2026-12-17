@@ -3,66 +3,81 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { registerResolvers } = require('../../src/jira/resolvers');
 
-function setup({ graph = null, cfg = null, secrets = {} } = {}) {
+const URL_VALUE = 'https://example.atlassian.net/webtrigger/abc';
+
+function setup({ graph = null, cfg = null, sources = [] } = {}) {
   const handlers = {};
   const resolver = { define: (n, fn) => { handlers[n] = fn; } };
-  const state = { cfg, status: null, pushed: [] };
+  const secrets = {};
+  const plain = {};
   const store = {
-    getConfig: async () => state.cfg,
-    setConfig: async (c) => { state.cfg = c; },
-    getStatus: async () => state.status,
-    setStatus: async (s) => { state.status = s; },
+    getConfig: async () => cfg,
     loadGraph: async (repo) => (graph && graph.repo === repo ? graph : null),
+    listSources: async () => sources,
   };
-  const queue = { push: async (e) => { state.pushed.push(e); return { jobId: 'j1' }; } };
   const engine = { blastRadius: (g, q) => ({ changed: ['a.js'], q }) };
   const kvs = {
     setSecret: async (k, v) => { secrets[k] = v; },
     getSecret: async (k) => secrets[k],
-    deleteSecret: async (k) => { delete secrets[k]; },
+    set: async (k, v) => { plain[k] = v; },
+    get: async (k) => plain[k],
   };
-  registerResolvers(resolver, { store, queue, engine, kvs, now: () => '2026-12-18T00:00:00Z' });
-  return { handlers, state, secrets };
+  const webTrigger = { getUrl: async (key) => (key === 'codegraph-upload' ? URL_VALUE : null) };
+  const randomBytes = (n) => Buffer.alloc(n, 7);
+  registerResolvers(resolver, { store, engine, kvs, webTrigger, randomBytes, now: () => '2026-12-18T00:00:00Z' });
+  return { handlers, secrets, plain };
 }
 
 test('registers the resolvers', () => {
   const { handlers } = setup();
-  assert.deepStrictEqual(Object.keys(handlers).sort(), ['clearToken', 'getConfig', 'getIndexStatus', 'getIssueImpact', 'saveConfig', 'saveToken', 'startIndex']);
+  assert.deepStrictEqual(Object.keys(handlers).sort(), ['createUploadSecret', 'getIssueImpact', 'getUploadInfo', 'listSources', 'loadSample']);
 });
 
-test('getConfig returns a default', async () => {
+test('listSources flattens the source rows', async () => {
+  const sources = [{
+    sourceId: 's1', productId: 'p1', activeVersion: 'v1', updatedAt: '2026-12-18T01:00:00Z',
+    meta: { solution: 'App.sln', ref: 'main', generatedAt: 'G', tool: 't', counts: { nodes: 10, edges: 20, commits: 3 } },
+  }];
+  const { handlers } = setup({ sources });
+  assert.deepStrictEqual(await handlers.listSources({}), [
+    { sourceId: 's1', productId: 'p1', solution: 'App.sln', nodes: 10, edges: 20, commits: 3, updatedAt: '2026-12-18T01:00:00Z' },
+  ]);
+  assert.deepStrictEqual(await setup().handlers.listSources({}), []);
+});
+
+test('getUploadInfo returns the url and hasSecret', async () => {
   const { handlers } = setup();
-  assert.deepStrictEqual(await handlers.getConfig({}), { repoUrl: '', ref: '', hasToken: false });
+  assert.deepStrictEqual(await handlers.getUploadInfo({}), { url: URL_VALUE, hasSecret: false, secretCreatedAt: null });
+  await handlers.createUploadSecret({});
+  assert.deepStrictEqual(await handlers.getUploadInfo({}), {
+    url: URL_VALUE, hasSecret: true, secretCreatedAt: '2026-12-18T00:00:00Z',
+  });
 });
 
-test('saveConfig validates and stores', async () => {
-  const { handlers, state } = setup();
-  const bad = await handlers.saveConfig({ payload: { repoUrl: 'https://example.com/x' } });
-  assert.strictEqual(bad.ok, false);
-  assert.match(bad.error, /not valid/);
-  assert.strictEqual(state.cfg, null);
-  const good = await handlers.saveConfig({ payload: { repoUrl: ' https://bitbucket.org/ws/rp ', ref: ' main ' } });
-  assert.deepStrictEqual(good, { ok: true });
-  assert.deepStrictEqual(state.cfg, { repoUrl: 'https://bitbucket.org/ws/rp', ref: 'main' });
+test('createUploadSecret stores the secret and returns it only once', async () => {
+  const { handlers, secrets, plain } = setup();
+  const r = await handlers.createUploadSecret({});
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.secret, Buffer.alloc(32, 7).toString('base64url'));
+  assert.strictEqual(secrets['upload-secret'], r.secret);
+  assert.deepStrictEqual(plain['upload-secret-meta'], { createdAt: '2026-12-18T00:00:00Z' });
+  assert.ok(!JSON.stringify(plain).includes(r.secret));
+  for (const name of ['getUploadInfo', 'listSources', 'loadSample']) {
+    assert.ok(!JSON.stringify(await handlers[name]({})).includes(r.secret), name);
+  }
 });
 
-test('startIndex needs a config, then sets status and pushes one event', async () => {
-  const { handlers, state } = setup();
-  const none = await handlers.startIndex({});
-  assert.strictEqual(none.state, 'error');
-  assert.strictEqual(state.pushed.length, 0);
-  state.cfg = { repoUrl: 'https://bitbucket.org/ws/rp', ref: 'dev' };
-  const st = await handlers.startIndex({});
-  assert.deepStrictEqual(st, { state: 'running', startedAt: '2026-12-18T00:00:00Z' });
-  assert.deepStrictEqual(state.status, st);
-  assert.deepStrictEqual(state.pushed, [{ body: { repoUrl: 'https://bitbucket.org/ws/rp', ref: 'dev' } }]);
+test('createUploadSecret replaces the old secret', async () => {
+  const { handlers, secrets } = setup();
+  secrets['upload-secret'] = 'OLD';
+  const r = await handlers.createUploadSecret({});
+  assert.notStrictEqual(secrets['upload-secret'], 'OLD');
+  assert.strictEqual(secrets['upload-secret'], r.secret);
 });
 
-test('getIndexStatus defaults to idle', async () => {
-  const { handlers, state } = setup();
-  assert.deepStrictEqual(await handlers.getIndexStatus({}), { state: 'idle' });
-  state.status = { state: 'done' };
-  assert.deepStrictEqual(await handlers.getIndexStatus({}), { state: 'done' });
+test('loadSample is a placeholder', async () => {
+  const { handlers } = setup();
+  assert.deepStrictEqual(await handlers.loadSample({}), { ok: false, error: 'Sample not available yet' });
 });
 
 test('getIssueImpact: not-indexed without config or graph', async () => {
@@ -84,28 +99,12 @@ test('getIssueImpact returns the blast radius for the context issue key', async 
   assert.strictEqual(out2.issueKey, 'X-2');
 });
 
-test('token: saveToken stores a secret, getConfig never returns it, clearToken removes it', async () => {
-  const { handlers, secrets } = setup({ cfg: { repoUrl: 'https://github.com/o/r', ref: '' } });
-  assert.strictEqual((await handlers.saveToken({ payload: { token: '  ' } })).ok, false);
-  assert.deepStrictEqual(await handlers.saveToken({ payload: { token: ' SECRET-VALUE ' } }), { ok: true, hasToken: true });
-  assert.strictEqual(secrets['repo-token'], 'SECRET-VALUE');
-  const cfg = await handlers.getConfig({});
-  assert.strictEqual(cfg.hasToken, true);
-  assert.ok(!JSON.stringify(cfg).includes('SECRET-VALUE'));
-  assert.deepStrictEqual(await handlers.clearToken({}), { ok: true, hasToken: false });
-  assert.strictEqual(secrets['repo-token'], undefined);
-  assert.strictEqual((await handlers.getConfig({})).hasToken, false);
-});
-
-test('the issue panel surface gets only getIssueImpact; the admin surface gets the rest', () => {
-  const { registerResolvers } = require('../../src/jira/resolvers');
+test('the panel surface cannot call admin functions; the admin surface cannot call the panel function', () => {
   const names = (surface) => {
     const got = [];
-    registerResolvers({ define: (n) => got.push(n) }, { store: {}, queue: {}, engine: {}, kvs: {} }, surface);
+    registerResolvers({ define: (n) => got.push(n) }, { store: {}, engine: {}, kvs: {}, webTrigger: {} }, surface);
     return got.sort();
   };
   assert.deepStrictEqual(names('panel'), ['getIssueImpact']);
-  const admin = names('admin');
-  assert.ok(admin.includes('saveToken') && admin.includes('saveConfig') && admin.includes('startIndex'));
-  assert.ok(!admin.includes('getIssueImpact'));
+  assert.deepStrictEqual(names('admin'), ['createUploadSecret', 'getUploadInfo', 'listSources', 'loadSample']);
 });
