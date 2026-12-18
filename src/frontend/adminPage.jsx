@@ -72,6 +72,7 @@ const App = () => {
   };
 
   const command = `CodeGraph.exe --publish --solution "C:\\path\\App.sln" --product ${productId || '<id>'} --source ${sourceId || '<id>'} --url "${info.url}"`;
+  const javaCommand = `$env:CODEGRAPH_UPLOAD_URL = "${info.url}"\njava -jar codegraph-java.jar "C:\\path\\project" --publish --product ${productId || '<id>'} --source ${sourceId || '<id>'}`;
 
   const rows = (sources || []).map((s) => ({
     key: `${s.productId}/${s.sourceId}`,
@@ -94,14 +95,14 @@ const App = () => {
       <Stack space="space.100">
         <Heading size="medium">Code sources</Heading>
         {sources && sources.length === 0 ? (
-          <Text>No code source is published yet. Connect CodeGraph.exe below, or load the sample.</Text>
+          <Text>No code source is published yet. Connect CodeGraph below, or load the sample.</Text>
         ) : (
           <DynamicTable head={HEAD} rows={rows} />
         )}
       </Stack>
 
       <Stack space="space.150">
-        <Heading size="medium">Connect CodeGraph.exe</Heading>
+        <Heading size="medium">Connect CodeGraph (.NET or Java)</Heading>
         <Box>
           <Label labelFor="cg-upload-url">Upload URL</Label>
           <Textfield id="cg-upload-url" value={info.url} isReadOnly />
@@ -112,11 +113,11 @@ const App = () => {
           </Button>
           {info.hasSecret && info.secretCreatedAt ? <Text>A secret exists (created {info.secretCreatedAt})</Text> : null}
         </Inline>
-        <HelperMessage>Creating a new secret replaces the old secret. Update CodeGraph.exe after that.</HelperMessage>
+        <HelperMessage>Creating a new secret replaces the old secret. Update the environment variable after that.</HelperMessage>
         {newSecret && (
           <SectionMessage appearance="warning" title="Copy the secret now">
             <Text>This secret does not show again. Creating a new secret replaces this secret.</Text>
-            <Text>Run this line in PowerShell before you run CodeGraph.exe:</Text>
+            <Text>Run this line in PowerShell before you run CodeGraph:</Text>
             <CodeBlock language="powershell" text={`$env:CODEGRAPH_UPLOAD_SECRET = "${newSecret}"`} />
           </SectionMessage>
         )}
@@ -129,9 +130,13 @@ const App = () => {
           <Textfield id="cg-source" value={sourceId} onChange={(e) => setSourceId(e.target.value)} />
         </Box>
         <Text>
-          <Strong>Command.</Strong> The secret goes in the environment variable <Code>CODEGRAPH_UPLOAD_SECRET</Code>.
+          <Strong>Command for .NET (C#).</Strong> The secret goes in the environment variable <Code>CODEGRAPH_UPLOAD_SECRET</Code>.
         </Text>
         <CodeBlock language="powershell" text={command} />
+        <Text>
+          <Strong>Command for Java (Spring Boot, Hibernate).</Strong> The secret goes in the same environment variable. The project is read from source; it is not built.
+        </Text>
+        <CodeBlock language="powershell" text={javaCommand} />
       </Stack>
 
       <Stack space="space.100">
