@@ -1,6 +1,6 @@
 # DEMO-v2: demo story for CodeGraph in Jira
 
-The demo repository is eShopOnWeb (.NET 8). It is at `C:\Users\mohit\cgdemo\eShopOnWeb`, branch `codegraph-demo`. The branch has 9 team-history commits and 15 issue commits on top of `d322896`. Nobody pushed the branch.
+The demo repository is eShopOnWeb (.NET 8). It is a local clone, branch `codegraph-demo`. The branch has 9 team-history commits and 15 issue commits on top of `d322896`. Nobody pushed the branch.
 
 ## 1. Create the issues in this order
 

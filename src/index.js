@@ -1,5 +1,5 @@
 /**
- * Forge entry points. Owner: Coordinator. Glue only: no feature logic here.
+ * Forge entry points. Glue only: no feature logic here.
  * manifest.yml handlers: index.resolver (issue panel), index.adminResolver (admin page),
  * index.upload (web trigger codegraph-upload), and 11 Rovo actions (also exposed through rovo:mcp):
  * index.rovoListProducts, rovoFindMethod, rovoGetCallers, rovoGetCallees, rovoGetMethodDetail, rovoGetLayerMap,

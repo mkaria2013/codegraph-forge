@@ -1,6 +1,6 @@
 'use strict';
 /**
- * CONTRACT v2. Owner: Coordinator. Workers read it and do not change it.
+ * CONTRACT v2.
  * The graph comes from CodeGraph.exe (.NET, Roslyn) through the upload web trigger.
  * The shapes match CodeGraph.Shared CodeNode / CodeEdge, with short JSON names.
  * Full protocol text: docs/PROTOCOL.md.

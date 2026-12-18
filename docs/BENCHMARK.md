@@ -1,4 +1,4 @@
-# Large-repo benchmark (T-120)
+# Large-repo benchmark
 
 Date: 2026-12-18. Tool: CodeGraph.exe 1.0.0 (`--publish --out`, `--commits 300`, nothing uploaded). Machine: Windows 11, 12 cores, .NET SDK 9.0.321.
 
@@ -11,7 +11,7 @@ Date: 2026-12-18. Tool: CodeGraph.exe 1.0.0 (`--publish --out`, `--commits 300`,
 | nopSolutions/nopCommerce | tag release-4.90.8 (net9.0) | 918444773367deb734b93d3ad80e17325d6c147a | src/NopCommerce.sln | LINQ to DB, no EF. |
 | eShopOnWeb | sample graph `src/sample/eshop-graph.json` | - | - | Comparison only. Extract time not measured. |
 
-- Clones: `git clone --depth 300`, then `git fetch --depth 300 origin tag <tag>` and checkout. Clones are in `C:\Users\mohit\cgdemo\bench`. Nothing in the clones was run, only `dotnet restore` and extraction.
+- Clones: `git clone --depth 300`, then `git fetch --depth 300 origin tag <tag>` and checkout. Clones are in a local folder outside this repository. Nothing in the clones was run, only `dotnet restore` and extraction.
 - Local change in each clone (not committed): `global.json` set to `rollForward: latestMajor` so that SDK 9 loads net8 and net9 projects. Bitwarden and nopCommerce were restored with `-p:NuGetAudit=false`, because a vulnerability warning (NU1902) is an error in those repos and stops the restore. Jellyfin was restored with no extra option.
 - Load check after the tag change: the text "Msbuild failed" occurs 0 times in the extract log of each repo. The extract logs hold 0 warnings (Jellyfin, nopCommerce) and 1 warning (Bitwarden: `Sql.sqlproj` cannot be opened, problem 2).
 - First attempt on master (SDK 9, projects retargeted to net9 by hand): 61 projects failed to load (NU1202). That graph is not valid and is not used here.
@@ -345,6 +345,6 @@ The grep baseline did not change: it is built from the old walk (100 members, te
 160 of 160 queries pass. The unit test `test/tools/paging.test.js` runs the same check on a 6000-node synthetic graph.
 
 ### Notes and limits
-- The graphs are the ones extracted before this change. The .NET worker will re-extract them; rerun `run-tools.js`, `token-baseline.js` and `completeness.js` then.
+- The graphs are the ones extracted before this change. After a new extraction, rerun `run-tools.js`, `token-baseline.js` and `completeness.js` then.
 - `find_method` (50 hits) and `diff_since` (50 commits) have no `offset` yet. `diff_since` gives `count`; `find_method` returns a plain array.
 - Time per call is still under 20 ms median on the indexed memory store. Forge SQL latency is not measured here.

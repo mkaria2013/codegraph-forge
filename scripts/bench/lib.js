@@ -5,11 +5,11 @@ const path = require('path');
 const { createMemoryStore } = require('../../src/sql/memoryStore');
 const { createTools } = require('../../src/tools');
 
-const BENCH_DIR = process.env.BENCH_DIR || 'C:/Users/mohit/cgdemo/bench';
+const BENCH_DIR = process.env.BENCH_DIR || path.resolve(__dirname, '..', '..', '..', 'bench');
 
 /** Repos: name -> graph file and clone folder. */
 const REPOS = {
-  eshop: { graph: path.join(__dirname, '..', '..', 'src', 'sample', 'eshop-graph.json'), clone: 'C:/Users/mohit/cgdemo/eShopOnWeb' },
+  eshop: { graph: path.join(__dirname, '..', '..', 'src', 'sample', 'eshop-graph.json'), clone: process.env.ESHOP_CLONE || path.resolve(__dirname, '..', '..', '..', 'eShopOnWeb') },
   jellyfin: { graph: path.join(BENCH_DIR, 'jellyfin-graph.json'), clone: path.join(BENCH_DIR, 'jellyfin') },
   bitwarden: { graph: path.join(BENCH_DIR, 'bitwarden-graph.json'), clone: path.join(BENCH_DIR, 'server') },
   nopcommerce: { graph: path.join(BENCH_DIR, 'nopcommerce-graph.json'), clone: path.join(BENCH_DIR, 'nopCommerce', 'src') },

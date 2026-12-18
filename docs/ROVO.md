@@ -20,7 +20,6 @@ The prompt is in `docs/rovo-prompt.txt` (1790 characters; the limit is 4000). Th
 
 Each result is the tool result plus `meter`. The handler converts `depth` to a number. It removes `context` and blank inputs.
 For get-issue-impact the key comes from `issue_key`, then `issueKey`, then `context.jira.issueKey`, then `context.issueKey`.
-The input name `issue_key` for get_issue_impact is an assumption. Check it against W2's tool.
 
 ## Token meter
 

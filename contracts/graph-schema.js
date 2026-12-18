@@ -1,6 +1,5 @@
 /**
- * CodeGraph contract. Owner: Coordinator (C). Workers read this file. Workers do not change it.
- * Send a BLOCKED message to the coordinator if the contract must change.
+ * CodeGraph contract (first version).
  *
  * All data here is plain JSON, so it can go into Forge KVS and into Rovo action results.
  */
@@ -78,7 +77,7 @@ const RISK_LEVELS = { LOW: 'low', MEDIUM: 'medium', HIGH: 'high' }; // low < 35 
  */
 const safeKeyPart = (s) => String(s).replace(/\//g, '#').replace(/[^a-zA-Z0-9:._#-]/g, '_');
 
-/** KVS keys. One place, so that all workers use the same names. */
+/** KVS keys. One place, so that all modules use the same names. */
 const KEYS = {
   config: 'config', // {repoUrl, ref}
   graphMeta: (repo) => `graph:${safeKeyPart(repo)}:meta`, // {chunks:number, indexedAt, stats}
