@@ -88,7 +88,7 @@ modules:
       name: Get callers
       function: rovo-get-callers
       actionVerb: GET
-      description: Returns the members that call a member, directly and through other members, up to 5 levels, grouped by layer and class, 40 per page (entry points and database writers first). The answer gives total, tests, hubs and next.offset. Use it to see what can break.
+      description: Returns the members that call a member, up to 5 levels, grouped by layer and class, 40 per page (entry points and database writers first). Gives total, tests, hubs and next.offset. Use it to see what can break.
       inputs:
         product_id: *p1
         method_id:
