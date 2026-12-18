@@ -106,3 +106,8 @@ Commit counts, time and heap for axios and vite are from the first run (100 comm
 - CodeGraph.exe --publish uploaded eShopOnWeb to the dev site: 1316 nodes, 1525 edges, 145 commits, 1 chunk (1.1 MB), activated, 27.4 s end to end.
 - The .NET repo history was rebuilt as one clean commit because the imported appsettings.json held a real SQL password. The user must rotate that password.
 - The upload secret was shown in chat once; the user replaced it. Rule: the secret goes only into the terminal.
+
+## D-012 (Fri Dec 18, a day early): Gate G1 passed
+- Rovo agent "CodeGraph Navigator" in Jira answered "Who calls BasketService.AddItemToBasket?" from Forge SQL:
+  IndexModel.OnPost (src/Web/Pages/Basket/Index.cshtml.cs:33) plus 2 unit tests, depth 1, 491 tokens. Correct against the source.
+- Follow-up for Sun: callers must skip "contains" edges (seen in a local depth-3 run on the interface id).
