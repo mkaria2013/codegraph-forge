@@ -101,3 +101,8 @@ Commit counts, time and heap for axios and vite are from the first run (100 comm
 - Deploy notes: a web trigger is a major version change (needs --approve MAJOR_VERSION_RULE and forge install --upgrade). Forge warns that app.rovo is required for rovo:mcp from 5 Jan 2027.
 - Retire the JS/TS file engine and GitHub fetch. Keep the Forge shell (panels, Rovo, queue, tests).
 - Plan v2: artifact "CodeGraph Forge build plan".
+
+## D-011 (Sat Dec 19): v2 live upload works
+- CodeGraph.exe --publish uploaded eShopOnWeb to the dev site: 1316 nodes, 1525 edges, 145 commits, 1 chunk (1.1 MB), activated, 27.4 s end to end.
+- The .NET repo history was rebuilt as one clean commit because the imported appsettings.json held a real SQL password. The user must rotate that password.
+- The upload secret was shown in chat once; the user replaced it. Rule: the secret goes only into the terminal.
