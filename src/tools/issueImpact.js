@@ -161,9 +161,26 @@ async function getIssueImpact(store, scope, issueKey, sourceId) {
   return impact;
 }
 
-/** Set impact.answerTokens to the token count of the wrapped answer. */
+/**
+ * Set impact.answerTokens to the token count of the wrapped answer. An answer above TOKEN_BUDGET is made shorter first:
+ * fewer listed members per layer (the counts stay; "more" grows), then fewer changed members and commits.
+ * Long member ids (Java signatures with full package names) made large issues go above 8000 tokens.
+ */
+const TOKEN_BUDGET = 6500;
 function withTokens(impact) {
-  for (let i = 0; i < 3; i++) impact.answerTokens = tokens({ success: true, data: impact, error: null });
+  const size = () => tokens({ success: true, data: impact, error: null });
+  if (Array.isArray(impact.path)) {
+    for (const keep of [8, 6, 4, 3, 2]) {
+      if (size() <= TOKEN_BUDGET) break;
+      for (const l of impact.path) if (l.members.length > keep) { l.members = l.members.slice(0, keep); l.more = l.count - l.members.length; }
+    }
+    for (const keep of [10, 6, 4]) {
+      if (size() <= TOKEN_BUDGET) break;
+      if (impact.changed.length > keep) impact.changed = impact.changed.slice(0, keep);
+      if (impact.commits.length > keep) impact.commits = impact.commits.slice(0, keep);
+    }
+  }
+  for (let i = 0; i < 3; i++) impact.answerTokens = size();
   return impact;
 }
 
