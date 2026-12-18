@@ -1,0 +1,408 @@
+{
+ "meta": {
+  "productId": "petshop",
+  "sourceId": "petshop-api",
+  "solution": "petshop",
+  "ref": "main",
+  "generatedAt": "2026-12-18T00:00:00Z",
+  "tool": "codegraph-java test",
+  "language": "java",
+  "counts": {
+   "nodes": 17,
+   "edges": 20,
+   "commits": 2
+  }
+ },
+ "nodes": [
+  {
+   "id": "org.petshop.owner.OwnerController",
+   "name": "OwnerController",
+   "cls": "org.petshop.owner.OwnerController",
+   "ns": "org.petshop.owner",
+   "layer": "Api",
+   "kind": "Type",
+   "file": "src/main/java/org/petshop/owner/OwnerController.java",
+   "line": 10,
+   "lineEnd": 40,
+   "route": null,
+   "role": "Controller",
+   "summary": null,
+   "hash": "J0001"
+  },
+  {
+   "id": "org.petshop.owner.OwnerController.findOwner(int)",
+   "name": "findOwner",
+   "cls": "org.petshop.owner.OwnerController",
+   "ns": "org.petshop.owner",
+   "layer": "Api",
+   "kind": "Method",
+   "file": "src/main/java/org/petshop/owner/OwnerController.java",
+   "line": 15,
+   "lineEnd": 20,
+   "route": "/api/owners/{ownerId}",
+   "role": null,
+   "summary": "Show one owner.",
+   "hash": "J0002"
+  },
+  {
+   "id": "org.petshop.owner.OwnerController.updateOwner(int,org.petshop.owner.Owner)",
+   "name": "updateOwner",
+   "cls": "org.petshop.owner.OwnerController",
+   "ns": "org.petshop.owner",
+   "layer": "Api",
+   "kind": "Method",
+   "file": "src/main/java/org/petshop/owner/OwnerController.java",
+   "line": 25,
+   "lineEnd": 32,
+   "route": "/api/owners/{ownerId}",
+   "role": null,
+   "summary": null,
+   "hash": "J0003"
+  },
+  {
+   "id": "org.petshop.owner.OwnerService",
+   "name": "OwnerService",
+   "cls": "org.petshop.owner.OwnerService",
+   "ns": "org.petshop.owner",
+   "layer": "Service",
+   "kind": "Type",
+   "file": "src/main/java/org/petshop/owner/OwnerService.java",
+   "line": 5,
+   "lineEnd": 12,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0004"
+  },
+  {
+   "id": "org.petshop.owner.OwnerService.findOwner(int)",
+   "name": "findOwner",
+   "cls": "org.petshop.owner.OwnerService",
+   "ns": "org.petshop.owner",
+   "layer": "Service",
+   "kind": "Method",
+   "file": "src/main/java/org/petshop/owner/OwnerService.java",
+   "line": 7,
+   "lineEnd": 7,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0005"
+  },
+  {
+   "id": "org.petshop.owner.OwnerService.updateOwner(org.petshop.owner.Owner)",
+   "name": "updateOwner",
+   "cls": "org.petshop.owner.OwnerService",
+   "ns": "org.petshop.owner",
+   "layer": "Service",
+   "kind": "Method",
+   "file": "src/main/java/org/petshop/owner/OwnerService.java",
+   "line": 9,
+   "lineEnd": 9,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0006"
+  },
+  {
+   "id": "org.petshop.owner.OwnerServiceImpl",
+   "name": "OwnerServiceImpl",
+   "cls": "org.petshop.owner.OwnerServiceImpl",
+   "ns": "org.petshop.owner",
+   "layer": "Service",
+   "kind": "Type",
+   "file": "src/main/java/org/petshop/owner/OwnerServiceImpl.java",
+   "line": 8,
+   "lineEnd": 45,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0007"
+  },
+  {
+   "id": "org.petshop.owner.OwnerServiceImpl..ctor(org.petshop.owner.OwnerRepository)",
+   "name": ".ctor",
+   "cls": "org.petshop.owner.OwnerServiceImpl",
+   "ns": "org.petshop.owner",
+   "layer": "Service",
+   "kind": "Method",
+   "file": "src/main/java/org/petshop/owner/OwnerServiceImpl.java",
+   "line": 12,
+   "lineEnd": 14,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0008"
+  },
+  {
+   "id": "org.petshop.owner.OwnerServiceImpl.findOwner(int)",
+   "name": "findOwner",
+   "cls": "org.petshop.owner.OwnerServiceImpl",
+   "ns": "org.petshop.owner",
+   "layer": "Service",
+   "kind": "Method",
+   "file": "src/main/java/org/petshop/owner/OwnerServiceImpl.java",
+   "line": 17,
+   "lineEnd": 22,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0009"
+  },
+  {
+   "id": "org.petshop.owner.OwnerServiceImpl.updateOwner(org.petshop.owner.Owner)",
+   "name": "updateOwner",
+   "cls": "org.petshop.owner.OwnerServiceImpl",
+   "ns": "org.petshop.owner",
+   "layer": "Service",
+   "kind": "Method",
+   "file": "src/main/java/org/petshop/owner/OwnerServiceImpl.java",
+   "line": 25,
+   "lineEnd": 33,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0010"
+  },
+  {
+   "id": "org.petshop.owner.OwnerRepository",
+   "name": "OwnerRepository",
+   "cls": "org.petshop.owner.OwnerRepository",
+   "ns": "org.petshop.owner",
+   "layer": "Repository",
+   "kind": "Type",
+   "file": "src/main/java/org/petshop/owner/OwnerRepository.java",
+   "line": 6,
+   "lineEnd": 8,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0011"
+  },
+  {
+   "id": "org.springframework.data.repository.CrudRepository<org.petshop.owner.Owner, java.lang.Integer>.save(S)",
+   "name": "save",
+   "cls": "org.petshop.owner.OwnerRepository",
+   "ns": "org.petshop.owner",
+   "layer": "Repository",
+   "kind": "Method",
+   "file": "src/main/java/org/petshop/owner/OwnerRepository.java",
+   "line": 6,
+   "lineEnd": 6,
+   "route": null,
+   "role": "closed-generic",
+   "summary": null,
+   "hash": "J0012"
+  },
+  {
+   "id": "org.springframework.data.repository.CrudRepository<org.petshop.owner.Owner, java.lang.Integer>.findById(ID)",
+   "name": "findById",
+   "cls": "org.petshop.owner.OwnerRepository",
+   "ns": "org.petshop.owner",
+   "layer": "Repository",
+   "kind": "Method",
+   "file": "src/main/java/org/petshop/owner/OwnerRepository.java",
+   "line": 6,
+   "lineEnd": 6,
+   "route": null,
+   "role": "closed-generic",
+   "summary": null,
+   "hash": "J0013"
+  },
+  {
+   "id": "org.petshop.owner.Owner",
+   "name": "Owner",
+   "cls": "org.petshop.owner.Owner",
+   "ns": "org.petshop.owner",
+   "layer": "Model",
+   "kind": "Type",
+   "file": "src/main/java/org/petshop/owner/Owner.java",
+   "line": 9,
+   "lineEnd": 30,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0014"
+  },
+  {
+   "id": "table:owners",
+   "name": "owners",
+   "cls": "Owner",
+   "ns": "",
+   "layer": "Table",
+   "kind": "Table",
+   "file": "src/main/java/org/petshop/owner/Owner.java",
+   "line": 9,
+   "lineEnd": 9,
+   "route": null,
+   "role": null,
+   "summary": "Table owners (entity Owner)",
+   "hash": "J0015"
+  },
+  {
+   "id": "org.petshop.owner.OwnerServiceImplTest",
+   "name": "OwnerServiceImplTest",
+   "cls": "org.petshop.owner.OwnerServiceImplTest",
+   "ns": "org.petshop.owner",
+   "layer": "Test",
+   "kind": "Type",
+   "file": "src/test/java/org/petshop/owner/OwnerServiceImplTest.java",
+   "line": 8,
+   "lineEnd": 30,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0016"
+  },
+  {
+   "id": "org.petshop.owner.OwnerServiceImplTest.findOwnerReturnsOwner()",
+   "name": "findOwnerReturnsOwner",
+   "cls": "org.petshop.owner.OwnerServiceImplTest",
+   "ns": "org.petshop.owner",
+   "layer": "Test",
+   "kind": "Method",
+   "file": "src/test/java/org/petshop/owner/OwnerServiceImplTest.java",
+   "line": 14,
+   "lineEnd": 20,
+   "route": null,
+   "role": null,
+   "summary": null,
+   "hash": "J0017"
+  }
+ ],
+ "edges": [
+  {
+   "from": "org.petshop.owner.OwnerController",
+   "to": "org.petshop.owner.OwnerController.findOwner(int)",
+   "type": "contains"
+  },
+  {
+   "from": "org.petshop.owner.OwnerController",
+   "to": "org.petshop.owner.OwnerController.updateOwner(int,org.petshop.owner.Owner)",
+   "type": "contains"
+  },
+  {
+   "from": "org.petshop.owner.OwnerService",
+   "to": "org.petshop.owner.OwnerService.findOwner(int)",
+   "type": "contains"
+  },
+  {
+   "from": "org.petshop.owner.OwnerService",
+   "to": "org.petshop.owner.OwnerService.updateOwner(org.petshop.owner.Owner)",
+   "type": "contains"
+  },
+  {
+   "from": "org.petshop.owner.OwnerServiceImpl",
+   "to": "org.petshop.owner.OwnerServiceImpl..ctor(org.petshop.owner.OwnerRepository)",
+   "type": "contains"
+  },
+  {
+   "from": "org.petshop.owner.OwnerServiceImpl",
+   "to": "org.petshop.owner.OwnerServiceImpl.findOwner(int)",
+   "type": "contains"
+  },
+  {
+   "from": "org.petshop.owner.OwnerServiceImpl",
+   "to": "org.petshop.owner.OwnerServiceImpl.updateOwner(org.petshop.owner.Owner)",
+   "type": "contains"
+  },
+  {
+   "from": "org.petshop.owner.OwnerRepository",
+   "to": "org.springframework.data.repository.CrudRepository<org.petshop.owner.Owner, java.lang.Integer>.save(S)",
+   "type": "contains"
+  },
+  {
+   "from": "org.petshop.owner.OwnerRepository",
+   "to": "org.springframework.data.repository.CrudRepository<org.petshop.owner.Owner, java.lang.Integer>.findById(ID)",
+   "type": "contains"
+  },
+  {
+   "from": "org.petshop.owner.OwnerServiceImplTest",
+   "to": "org.petshop.owner.OwnerServiceImplTest.findOwnerReturnsOwner()",
+   "type": "contains"
+  },
+  {
+   "from": "org.petshop.owner.OwnerController.findOwner(int)",
+   "to": "org.petshop.owner.OwnerService.findOwner(int)",
+   "type": "calls"
+  },
+  {
+   "from": "org.petshop.owner.OwnerController.updateOwner(int,org.petshop.owner.Owner)",
+   "to": "org.petshop.owner.OwnerService.updateOwner(org.petshop.owner.Owner)",
+   "type": "calls"
+  },
+  {
+   "from": "org.petshop.owner.OwnerServiceImpl.findOwner(int)",
+   "to": "org.petshop.owner.OwnerService.findOwner(int)",
+   "type": "implements"
+  },
+  {
+   "from": "org.petshop.owner.OwnerServiceImpl.updateOwner(org.petshop.owner.Owner)",
+   "to": "org.petshop.owner.OwnerService.updateOwner(org.petshop.owner.Owner)",
+   "type": "implements"
+  },
+  {
+   "from": "org.petshop.owner.OwnerServiceImpl.findOwner(int)",
+   "to": "org.springframework.data.repository.CrudRepository<org.petshop.owner.Owner, java.lang.Integer>.findById(ID)",
+   "type": "calls"
+  },
+  {
+   "from": "org.petshop.owner.OwnerServiceImpl.updateOwner(org.petshop.owner.Owner)",
+   "to": "org.springframework.data.repository.CrudRepository<org.petshop.owner.Owner, java.lang.Integer>.save(S)",
+   "type": "calls"
+  },
+  {
+   "from": "org.springframework.data.repository.CrudRepository<org.petshop.owner.Owner, java.lang.Integer>.findById(ID)",
+   "to": "table:owners",
+   "type": "reads"
+  },
+  {
+   "from": "org.springframework.data.repository.CrudRepository<org.petshop.owner.Owner, java.lang.Integer>.save(S)",
+   "to": "table:owners",
+   "type": "writes"
+  },
+  {
+   "from": "org.petshop.owner.Owner",
+   "to": "table:owners",
+   "type": "references"
+  },
+  {
+   "from": "org.petshop.owner.OwnerServiceImplTest.findOwnerReturnsOwner()",
+   "to": "org.petshop.owner.OwnerServiceImpl.findOwner(int)",
+   "type": "calls"
+  }
+ ],
+ "commits": [
+  {
+   "sha": "c0ffee01",
+   "author": "Grace",
+   "date": "2026-12-10T09:00:00Z",
+   "message": "PET-7 update owner",
+   "issueKeys": [
+    "PET-7"
+   ],
+   "files": [
+    "src/main/java/org/petshop/owner/OwnerServiceImpl.java"
+   ],
+   "methods": [
+    "org.petshop.owner.OwnerServiceImpl.updateOwner(org.petshop.owner.Owner)"
+   ]
+  },
+  {
+   "sha": "c0ffee02",
+   "author": "Linus",
+   "date": "2026-12-05T09:00:00Z",
+   "message": "PET-3 find owner by id",
+   "issueKeys": [
+    "PET-3"
+   ],
+   "files": [
+    "src/main/java/org/petshop/owner/OwnerServiceImpl.java"
+   ],
+   "methods": [
+    "org.petshop.owner.OwnerServiceImpl.findOwner(int)",
+    "org.petshop.owner.OwnerServiceImpl.updateOwner(org.petshop.owner.Owner)"
+   ]
+  }
+ ]
+}

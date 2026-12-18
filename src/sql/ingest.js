@@ -9,6 +9,7 @@
  */
 const crypto = require('crypto');
 const { PROTOCOL_VERSION, EDGE_TYPES, LIMITS, HEADERS } = require('../../contracts/graph-v2');
+const { LANGUAGES } = require('./util');
 
 const JSON_HEADERS = { 'Content-Type': ['application/json'] };
 const reply = (statusCode, obj) => ({ statusCode, headers: JSON_HEADERS, body: JSON.stringify(obj) });
@@ -49,6 +50,7 @@ function validateChunk(c) {
     if (!m || typeof m !== 'object') return 'chunk 0 needs meta';
     if (!isStr(m.productId, 190)) return 'meta.productId is required (at most 190 characters)';
     if (m.sourceId !== undefined && m.sourceId !== c.sourceId) return 'meta.sourceId must equal sourceId';
+    if (m.language !== undefined && m.language !== null && !LANGUAGES.includes(m.language)) return `meta.language must be one of: ${LANGUAGES.join(', ')}`;
   }
   for (const key of ['nodes', 'edges', 'commits']) if (c[key] !== undefined && !Array.isArray(c[key])) return `${key} must be an array`;
   for (const n of c.nodes || []) {

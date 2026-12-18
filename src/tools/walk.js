@@ -7,7 +7,13 @@ const FLOW_EDGES = ['calls', 'implements', 'http', 'route', 'renders', 'executes
 const DB_EDGES = ['reads', 'writes', 'executes'];
 
 /** Last part of a class name, for example "BasketService". */
-const shortClass = (cls) => String(cls || '').split(/[./]/).filter(Boolean).pop() || '';
+const shortClass = (cls) => {
+  let s = String(cls || '');
+  // Type arguments with a qualified name (Java "pkg.Repo<pkg.Owner>") hold dots. Cut them first. "Repo<T>" is not cut.
+  const lt = s.indexOf('<');
+  if (lt > 0 && s.slice(lt).includes('.')) s = s.slice(0, lt);
+  return s.split(/[./]/).filter(Boolean).pop() || '';
+};
 
 /** Rank of a layer: known layers by LAYER_ORDER, unknown layers after them, Test last. */
 function layerRank(layer) {

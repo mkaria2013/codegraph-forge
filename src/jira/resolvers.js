@@ -50,6 +50,7 @@ function registerResolvers(target, deps, surface) {
         sourceId: r.sourceId,
         productId: r.productId,
         solution: meta.solution || '',
+        language: meta.language === 'java' ? 'java' : 'csharp',
         nodes: counts.nodes || 0,
         edges: counts.edges || 0,
         commits: counts.commits || 0,

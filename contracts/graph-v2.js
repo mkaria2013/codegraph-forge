@@ -83,6 +83,7 @@ const KEYS = {
  * @property {string} ref                 Branch or commit sha that was indexed.
  * @property {string} generatedAt         ISO 8601
  * @property {string} tool                For example "CodeGraph 1.4.0"
+ * @property {string} [language]          "csharp" or "java". Optional. A missing value means "csharp" (.NET uploads do not send it).
  * @property {{nodes:number, edges:number, commits:number}} counts   Totals for the whole upload.
  */
 

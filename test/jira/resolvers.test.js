@@ -35,7 +35,7 @@ test('listSources flattens the source rows', async () => {
   }];
   const { handlers } = setup({ sources });
   assert.deepStrictEqual(await handlers.listSources({}), [
-    { sourceId: 's1', productId: 'p1', solution: 'App.sln', nodes: 10, edges: 20, commits: 3, updatedAt: '2026-12-18T01:00:00Z' },
+    { sourceId: 's1', productId: 'p1', solution: 'App.sln', language: 'csharp', nodes: 10, edges: 20, commits: 3, updatedAt: '2026-12-18T01:00:00Z' },
   ]);
   assert.deepStrictEqual(await setup().handlers.listSources({}), []);
 });

@@ -19,7 +19,7 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 
 const HEAD = {
-  cells: ['Product', 'Source', 'Solution', 'Nodes', 'Edges', 'Commits', 'Last publish'].map((content) => ({
+  cells: ['Product', 'Source', 'Solution or project', 'Language', 'Nodes', 'Edges', 'Commits', 'Last publish'].map((content) => ({
     key: content,
     content,
   })),
@@ -79,6 +79,7 @@ const App = () => {
       { key: 'p', content: s.productId },
       { key: 's', content: s.sourceId },
       { key: 'sol', content: s.solution },
+      { key: 'lang', content: s.language === 'java' ? 'Java' : '.NET' },
       { key: 'n', content: String(s.nodes) },
       { key: 'e', content: String(s.edges) },
       { key: 'c', content: String(s.commits) },
@@ -88,7 +89,7 @@ const App = () => {
 
   return (
     <Stack space="space.300">
-      <Text>.NET call graph for Jira and Rovo. Your code stays on your machine; only signatures and links are sent.</Text>
+      <Text>.NET and Java call graph for Jira and Rovo. Your code stays on your machine; only signatures and links are sent.</Text>
 
       <Stack space="space.100">
         <Heading size="medium">Code sources</Heading>

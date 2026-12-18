@@ -40,4 +40,9 @@ function normalizeNode(n) {
 /** Escape LIKE wildcards so a search text is a literal, case-insensitive substring. */
 const likePattern = (text) => '%' + String(text).replace(/[\\%_]/g, (c) => '\\' + c) + '%';
 
-module.exports = { hashId, clampInt, trunc, intOrNull, normalizeNode, likePattern };
+/** Source languages. A source without meta.language is "csharp" (the .NET extractor does not send it). */
+const LANGUAGES = ['csharp', 'java'];
+const DEFAULT_LANGUAGE = 'csharp';
+const languageOf = (meta) => (meta && typeof meta.language === 'string' && LANGUAGES.includes(meta.language) ? meta.language : DEFAULT_LANGUAGE);
+
+module.exports = { LANGUAGES, DEFAULT_LANGUAGE, languageOf, hashId, clampInt, trunc, intOrNull, normalizeNode, likePattern };

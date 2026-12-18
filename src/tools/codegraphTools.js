@@ -10,6 +10,7 @@
  */
 const { LIMITS, LAYER_ORDER } = require('../../contracts/graph-v2');
 const { ok, err } = require('./tokens');
+const { languageOf } = require('../sql/util');
 const { FLOW_EDGES, DB_EDGES, shortClass, layerRank, bfs, bySource } = require('./walk');
 const { groupResults, asBool } = require('./group');
 const { getIssueImpact, withTokens } = require('./issueImpact');
@@ -35,7 +36,7 @@ const PRODUCT_PROP = { type: 'string', description: 'Product id from list_produc
 const definitions = [
   {
     name: 'list_products',
-    description: 'List the products (codebases) in the graph with their sources, member counts and last upload time. Use it to get a product_id.',
+    description: 'List the products (codebases) in the graph with their language (csharp or java), sources, member counts and last upload time. Use it to get a product_id.',
     inputSchema: { type: 'object', properties: { product_id: PRODUCT_PROP } },
   },
   {
@@ -204,7 +205,12 @@ function createTools(store, scope = {}) {
       if (want && s.productId !== want) continue;
       const p = products.get(s.productId) || products.set(s.productId, { productId: s.productId, sources: [] }).get(s.productId);
       const c = (s.meta && s.meta.counts) || {};
-      p.sources.push({ sourceId: s.sourceId, nodes: c.nodes, edges: c.edges, commits: c.commits, updatedAt: s.updatedAt });
+      p.sources.push({ sourceId: s.sourceId, language: languageOf(s.meta), nodes: c.nodes, edges: c.edges, commits: c.commits, updatedAt: s.updatedAt });
+    }
+    for (const p of products.values()) {
+      const langs = [...new Set(p.sources.map((s) => s.language))].sort();
+      p.language = langs.length === 1 ? langs[0] : 'mixed';
+      p.languages = langs;
     }
     return ok({ count: products.size, products: [...products.values()] });
   }
