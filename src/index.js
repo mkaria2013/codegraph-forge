@@ -1,8 +1,8 @@
 /**
  * Forge entry points. Owner: Coordinator. Glue only: no feature logic here.
  * manifest.yml handlers: index.resolver (issue panel), index.adminResolver (admin page),
- * index.upload (web trigger codegraph-upload), and 10 Rovo actions (also exposed through rovo:mcp):
- * index.rovoFindMethod, rovoGetCallers, rovoGetCallees, rovoGetMethodDetail, rovoGetLayerMap,
+ * index.upload (web trigger codegraph-upload), and 11 Rovo actions (also exposed through rovo:mcp):
+ * index.rovoListProducts, rovoFindMethod, rovoGetCallers, rovoGetCallees, rovoGetMethodDetail, rovoGetLayerMap,
  * rovoGetFeatureStack, rovoGetDbFootprint, rovoGetTableUsage, rovoDiffSince, rovoGetIssueImpact.
  */
 const Resolver = require('@forge/resolver').default;
@@ -58,6 +58,7 @@ exports.upload = (request) => handleUpload(request, { store: graphStore, getSecr
 
 // Rovo actions (and MCP tools). See src/rovo/handlers.js for input handling and the token meter.
 const rovo = createHandlers(tools, { store: graphStore });
+exports.rovoListProducts = (p) => rovo['list-products'](p);
 exports.rovoFindMethod = (p) => rovo['find-method'](p);
 exports.rovoGetCallers = (p) => rovo['get-callers'](p);
 exports.rovoGetCallees = (p) => rovo['get-callees'](p);

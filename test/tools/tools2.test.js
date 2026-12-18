@@ -15,8 +15,8 @@ async function load(graph, sourceId = 'shop-web', productId) {
 }
 const ID = (name, cls) => fixture().nodes.find((n) => n.name === name && n.cls === cls).id;
 
-test('definitions: 10 tools with name, description and inputSchema', () => {
-  assert.deepStrictEqual(definitions.map((d) => d.name), ['find_method', 'get_callers', 'get_callees', 'get_method_detail', 'get_layer_map', 'get_feature_stack', 'get_db_footprint', 'get_table_usage', 'diff_since', 'get_issue_impact']);
+test('definitions: 11 tools with name, description and inputSchema', () => {
+  assert.deepStrictEqual(definitions.map((d) => d.name), ['list_products', 'find_method', 'get_callers', 'get_callees', 'get_method_detail', 'get_layer_map', 'get_feature_stack', 'get_db_footprint', 'get_table_usage', 'diff_since', 'get_issue_impact']);
   for (const d of definitions) assert.ok(d.description && d.inputSchema && d.inputSchema.type === 'object');
 });
 

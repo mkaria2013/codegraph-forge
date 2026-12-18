@@ -12,9 +12,10 @@ const fake = (name) => async (args) => {
 const tools = Object.fromEntries(Object.values(ACTIONS).map((s) => [s.tool, fake(s.tool)]));
 const h = createHandlers(tools);
 
-test('there are 10 handlers with unique export names', () => {
-  assert.equal(Object.keys(h).length, 10);
-  assert.equal(new Set(Object.values(ACTIONS).map((s) => s.handler)).size, 10);
+test('there are 11 handlers with unique export names', () => {
+  assert.equal(Object.keys(h).length, 11);
+  assert.equal(new Set(Object.values(ACTIONS).map((s) => s.handler)).size, 11);
+  for (const s of Object.values(ACTIONS)) assert.ok(s.args.some(([n]) => n === 'product_id'), s.tool);
 });
 
 test('depth string becomes a number; blanks are dropped', async () => {

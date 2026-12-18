@@ -1,12 +1,12 @@
 'use strict';
 /**
- * The 10 CodeGraph tools: find_method, get_callers, get_callees, get_method_detail, get_layer_map, get_feature_stack,
+ * The 11 CodeGraph tools: list_products, find_method, get_callers, get_callees, get_method_detail, get_layer_map, get_feature_stack,
  * get_db_footprint, get_table_usage, diff_since, get_issue_impact.
  * get_callers and get_callees follow only flow edges (FLOW_EDGES in walk.js): never contains or references.
  * Names, inputs, limits and output fields follow CodeGraph.McpServer (C#).
  * createTools(store, scope) -> {find_method, ..., get_issue_impact}
  *   each tool is async (args) -> {success, data, error, answerTokens}; args use the C# snake_case names.
- *   scope = {productId?, sourceId?}: which sources the tools read.
+ *   scope = {productId?, sourceId?}: fixed scope. Each call can narrow it with product_id and source_id.
  */
 const { LIMITS, LAYER_ORDER } = require('../../contracts/graph-v2');
 const { ok, err } = require('./tokens');
@@ -31,11 +31,18 @@ const toRecord = (n) => ({
   filePath: n.file, lineStart: n.line, lineEnd: n.lineEnd, routePath: n.route, role: n.role, summary: n.summary, bodyHash: n.hash,
 });
 
+const PRODUCT_PROP = { type: 'string', description: 'Product id from list_products, such as eshop or jellyfin. Limits the answer to that product. Omit to search all products.' };
+
 const definitions = [
+  {
+    name: 'list_products',
+    description: 'List the products (codebases) in the graph with their sources, member counts and last upload time. Use it to get a product_id.',
+    inputSchema: { type: 'object', properties: { product_id: PRODUCT_PROP } },
+  },
   {
     name: 'find_method',
     description: `Find active members in the configured product or source by name, class, or partial signature. Each hit includes sourceId. Returns at most ${LIMITS.FIND_MAX} targeted matches.`,
-    inputSchema: { type: 'object', properties: { name_or_partial: { type: 'string', description: 'Member name, type name, class name, or partial fully-qualified signature.' } }, required: ['name_or_partial'] },
+    inputSchema: { type: 'object', properties: { name_or_partial: { type: 'string', description: 'Member name, type name, class name, or partial fully-qualified signature.' }, product_id: PRODUCT_PROP }, required: ['name_or_partial'] },
   },
   {
     name: 'get_callers',
@@ -43,6 +50,7 @@ const definitions = [
     inputSchema: {
       type: 'object',
       properties: {
+        product_id: PRODUCT_PROP,
         method_id: { type: 'string', description: 'Exact MethodId returned by find_method.' },
         depth: { type: 'integer', minimum: 1, maximum: 5, description: 'Traversal depth from 1 through 5.' },
         source_id: { type: 'string', description: 'Source id from find_method. Required when the same method id exists in more than one source.' },
@@ -56,6 +64,7 @@ const definitions = [
     inputSchema: {
       type: 'object',
       properties: {
+        product_id: PRODUCT_PROP,
         method_id: { type: 'string', description: 'Exact MethodId returned by find_method.' },
         depth: { type: 'integer', minimum: 1, maximum: 5, description: 'Traversal depth from 1 through 5.' },
         source_id: { type: 'string', description: 'Source id from find_method. Required when the same method id exists in more than one source.' },
@@ -69,6 +78,7 @@ const definitions = [
     inputSchema: {
       type: 'object',
       properties: {
+        product_id: PRODUCT_PROP,
         method_id: { type: 'string', description: 'Exact MethodId returned by find_method.' },
         source_id: { type: 'string', description: 'Source id from find_method. Required when the same method id exists in more than one source.' },
       },
@@ -81,6 +91,7 @@ const definitions = [
     inputSchema: {
       type: 'object',
       properties: {
+        product_id: PRODUCT_PROP,
         layer: { type: 'string', description: 'Layer name.' },
         limit: { type: 'integer', minimum: 1, maximum: LIMITS.LAYER_MAP_MAX, description: `Maximum members. Default and cap: ${LIMITS.LAYER_MAP_MAX}.` },
       },
@@ -93,6 +104,7 @@ const definitions = [
     inputSchema: {
       type: 'object',
       properties: {
+        product_id: PRODUCT_PROP,
         feature: { type: 'string', description: 'Feature or page name, such as Checkout or Basket.' },
         limit: { type: 'integer', minimum: 1, maximum: LIMITS.FEATURE_STACK_MAX, description: `Maximum members. Default and cap: ${LIMITS.FEATURE_STACK_MAX}.` },
       },
@@ -105,6 +117,7 @@ const definitions = [
     inputSchema: {
       type: 'object',
       properties: {
+        product_id: PRODUCT_PROP,
         method_id: { type: 'string', description: 'Exact MethodId returned by find_method.' },
         feature: { type: 'string', description: 'Feature text. Use this when method_id is not known.' },
         depth: { type: 'integer', minimum: 1, maximum: 5, description: 'Traversal depth from 1 through 5. Default 5.' },
@@ -118,6 +131,7 @@ const definitions = [
     inputSchema: {
       type: 'object',
       properties: {
+        product_id: PRODUCT_PROP,
         table: { type: 'string', description: 'Table name, such as BasketItem or dbo.BasketItem.' },
         depth: { type: 'integer', minimum: 1, maximum: 5, description: 'Levels of callers above the table. Default 3.' },
         source_id: { type: 'string', description: 'Source id. Optional.' },
@@ -131,6 +145,7 @@ const definitions = [
     inputSchema: {
       type: 'object',
       properties: {
+        product_id: PRODUCT_PROP,
         since: { type: 'string', description: 'ISO date (2026-12-01 or full ISO 8601) or a commit sha (7 to 40 hex characters).' },
         source_id: { type: 'string', description: 'Source id. Optional.' },
       },
@@ -143,6 +158,7 @@ const definitions = [
     inputSchema: {
       type: 'object',
       properties: {
+        product_id: PRODUCT_PROP,
         issue_key: { type: 'string', description: 'Jira issue key, for example CG-1.' },
         source_id: { type: 'string', description: 'Source id. Optional.' },
       },
@@ -152,15 +168,49 @@ const definitions = [
 ];
 
 function createTools(store, scope = {}) {
-  /** Resolve one node. Returns {node} or {error}. */
-  async function resolve(methodId, sourceId) {
-    if (isBlank(methodId)) return { error: 'method_id is required.' };
+  /** Scope for one call: the fixed scope plus product_id and source_id from the args. */
+  const scopeFor = (args = {}) => {
     const sc = { ...scope };
-    if (!isBlank(sourceId)) sc.sourceId = String(sourceId);
+    if (!isBlank(args.product_id)) sc.productId = String(args.product_id).trim();
+    if (!isBlank(args.source_id)) sc.sourceId = String(args.source_id).trim();
+    return sc;
+  };
+  /** sourceId -> productId, read once per call. */
+  async function productMap() {
+    const m = new Map();
+    for (const s of await store.listSources()) m.set(s.sourceId, s.productId);
+    return m;
+  }
+  /** Error text when product_id names no product. */
+  async function unknownProduct(args) {
+    if (isBlank(args.product_id)) return null;
+    const ids = [...new Set((await store.listSources()).map((s) => s.productId))];
+    return ids.includes(String(args.product_id).trim()) ? null : `Unknown product_id: ${args.product_id}. Known products: ${ids.join(', ') || 'none'}.`;
+  }
+
+  async function list_products(args = {}) {
+    const products = new Map();
+    const want = isBlank(args.product_id) ? null : String(args.product_id).trim();
+    for (const s of await store.listSources()) {
+      if (want && s.productId !== want) continue;
+      const p = products.get(s.productId) || products.set(s.productId, { productId: s.productId, sources: [] }).get(s.productId);
+      const c = (s.meta && s.meta.counts) || {};
+      p.sources.push({ sourceId: s.sourceId, nodes: c.nodes, edges: c.edges, commits: c.commits, updatedAt: s.updatedAt });
+    }
+    return ok({ count: products.size, products: [...products.values()] });
+  }
+
+  /** Resolve one node. Returns {node} or {error}. */
+  async function resolve(args) {
+    const methodId = args.method_id;
+    if (isBlank(methodId)) return { error: 'method_id is required.' };
+    const bad = await unknownProduct(args);
+    if (bad) return { error: bad };
+    const sc = scopeFor(args);
     const found = await store.getNode(String(methodId), sc);
     if (found.length === 0) return { error: `Active method_id was not found: ${methodId}` };
     if (found.length > 1) {
-      return { error: `method_id exists in more than one source. Pass source_id: ${found.map((n) => n.sourceId).join(', ')}.` };
+      return { error: `method_id exists in more than one source. Pass product_id or source_id: ${found.map((n) => n.sourceId).join(', ')}.` };
     }
     return { node: found[0] };
   }
@@ -187,30 +237,32 @@ function createTools(store, scope = {}) {
 
   async function find_method(args = {}) {
     if (isBlank(args.name_or_partial)) return err('name_or_partial is required.');
-    const nodes = await store.findNodes(String(args.name_or_partial).trim(), LIMITS.FIND_MAX, scope);
-    return ok(nodes.map(toHit));
+    const bad = await unknownProduct(args);
+    if (bad) return err(bad);
+    const nodes = await store.findNodes(String(args.name_or_partial).trim(), LIMITS.FIND_MAX, scopeFor(args));
+    const pm = await productMap();
+    return ok(nodes.map((n) => ({ ...toHit(n), productId: pm.get(n.sourceId) || null })));
   }
 
   async function walk(args, direction) {
-    const r = await resolve(args.method_id, args.source_id);
+    const r = await resolve(args);
     if (!r.node) return err(r.error);
     const depth = args.depth === undefined || args.depth === null ? 1 : args.depth;
     if (!Number.isInteger(depth) || depth < 1 || depth > LIMITS.TRAVERSE_MAX_DEPTH) return err('depth must be between 1 and 5.');
     const nodes = await traverse(r.node, depth, direction);
-    return ok({ root: r.node.id, sourceId: r.node.sourceId, nodes });
+    return ok({ root: r.node.id, sourceId: r.node.sourceId, productId: (await productMap()).get(r.node.sourceId) || null, nodes });
   }
 
   const get_callers = (args = {}) => walk(args, 'callers');
   const get_callees = (args = {}) => walk(args, 'callees');
 
   async function get_method_detail(args = {}) {
-    const r = await resolve(args.method_id, args.source_id);
+    const r = await resolve(args);
     if (!r.node) return err(r.error);
     const [callers, callees] = await Promise.all([traverse(r.node, 1, 'callers'), traverse(r.node, 1, 'callees')]);
     return ok({ node: toRecord(r.node), callers, callees });
   }
 
-  const scopeOf = (sourceId) => (isBlank(sourceId) ? scope : { ...scope, sourceId: String(sourceId) });
   const limitOf = (v, max) => {
     if (v === undefined || v === null) return max;
     return Number.isInteger(v) && v >= 1 ? Math.min(v, max) : null;
@@ -228,7 +280,9 @@ function createTools(store, scope = {}) {
     const limit = limitOf(args.limit, LIMITS.LAYER_MAP_MAX);
     if (limit === null) return err(`limit must be between 1 and ${LIMITS.LAYER_MAP_MAX}.`);
     const layer = normLayer(args.layer);
-    const nodes = await store.getNodesByLayer(layer, limit, scope);
+    const bad = await unknownProduct(args);
+    if (bad) return err(bad);
+    const nodes = await store.getNodesByLayer(layer, limit, scopeFor(args));
     const multi = new Set(nodes.map((n) => n.sourceId)).size > 1;
     const groups = new Map();
     for (const n of nodes) {
@@ -246,7 +300,9 @@ function createTools(store, scope = {}) {
     if (isBlank(args.feature)) return err('feature is required.');
     const limit = limitOf(args.limit, LIMITS.FEATURE_STACK_MAX);
     if (limit === null) return err(`limit must be between 1 and ${LIMITS.FEATURE_STACK_MAX}.`);
-    const seeds = await store.findFeatureNodes(String(args.feature).trim(), Math.max(1, Math.ceil(limit / 2)), scope);
+    const bad = await unknownProduct(args);
+    if (bad) return err(bad);
+    const seeds = await store.findFeatureNodes(String(args.feature).trim(), Math.max(1, Math.ceil(limit / 2)), scopeFor(args));
     const found = new Map(); // sourceId\0id -> {node, depth}
     const add = (n, depth) => {
       const k = n.sourceId + '\u0000' + n.id;
@@ -300,11 +356,11 @@ function createTools(store, scope = {}) {
     if (depth === null) return err('depth must be between 1 and 5.');
     let roots;
     if (!isBlank(args.method_id)) {
-      const r = await resolve(args.method_id, args.source_id);
+      const r = await resolve(args);
       if (!r.node) return err(r.error);
       roots = [r.node];
     } else if (!isBlank(args.feature)) {
-      roots = await store.findFeatureNodes(String(args.feature).trim(), LIMITS.FEATURE_STACK_MAX, scopeOf(args.source_id));
+      roots = await store.findFeatureNodes(String(args.feature).trim(), LIMITS.FEATURE_STACK_MAX, scopeFor(args));
     } else {
       return err('method_id or feature is required.');
     }
@@ -318,7 +374,7 @@ function createTools(store, scope = {}) {
     if (depth === null) return err('depth must be between 1 and 5.');
     const text = String(args.table).trim().replace(/^db:table:/i, '');
     const lc = text.toLowerCase();
-    const hits = (await store.findNodes(text, LIMITS.FIND_MAX, scopeOf(args.source_id))).filter((n) => n.layer === 'Table');
+    const hits = (await store.findNodes(text, LIMITS.FIND_MAX, scopeFor(args))).filter((n) => n.layer === 'Table');
     const exact = hits.filter((n) => [n.name, `${n.cls}.${n.name}`, n.id].some((v) => String(v).toLowerCase() === lc || String(v).toLowerCase().endsWith('.' + lc) || String(v).toLowerCase().endsWith(':' + lc)));
     const tables = exact.length ? exact : hits;
     if (!tables.length) return err(`Table was not found: ${text}`);
@@ -348,7 +404,7 @@ function createTools(store, scope = {}) {
   async function diff_since(args = {}) {
     if (isBlank(args.since)) return err('since is required.');
     const since = String(args.since).trim();
-    const all = await store.getRecentCommits(scopeOf(args.source_id), LIMITS.MAX_COMMITS);
+    const all = await store.getRecentCommits(scopeFor(args), LIMITS.MAX_COMMITS);
     const time = (c) => { const v = Date.parse(c.date); return Number.isNaN(v) ? 0 : v; };
     let cut;
     if (/^\d{4}-\d{2}-\d{2}/.test(since) && !Number.isNaN(Date.parse(since))) cut = Date.parse(since);
@@ -378,11 +434,11 @@ function createTools(store, scope = {}) {
     if (isBlank(args.issue_key)) return err('issue_key is required.');
     const key = String(args.issue_key).trim();
     if (!/^[A-Za-z][A-Za-z0-9_]+-\d+$/.test(key)) return err('issue_key must look like CG-1.');
-    const impact = withTokens(await getIssueImpact(store, scope, key, args.source_id));
+    const impact = withTokens(await getIssueImpact(store, scopeFor(args), key));
     return ok(impact);
   }
 
-  return { find_method, get_callers, get_callees, get_method_detail, get_layer_map, get_feature_stack, get_db_footprint, get_table_usage, diff_since, get_issue_impact };
+  return { list_products, find_method, get_callers, get_callees, get_method_detail, get_layer_map, get_feature_stack, get_db_footprint, get_table_usage, diff_since, get_issue_impact };
 
 }
 

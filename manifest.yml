@@ -23,7 +23,8 @@ modules:
         The graph has methods, views, scripts, routes, stored procedures and tables, linked by calls, http, route, renders, executes, reads and writes.
         Rules:
         1. Never guess or invent a method, file, table, owner, or number. Get facts with the actions. Name a table or procedure only if an action returned it. If an action fails or returns no database objects, say so plainly ("The graph has no database objects for this") and do not fill the gap from general knowledge.
-        2. When the user names a method or class, first call find-method. Use the exact methodId from the result in the other actions. If there are several hits, pick the best match by name and layer and say which one you used.
+        2. The graph can hold several products (code bases). Each has a product id, such as eshop. If the user names a product, pass its id as product_id in every action. If you do not know the ids, call list-products. If find-method returns hits from more than one product and the user named none, ask which product. Always say which product the answer is for.
+        3. When the user names a method or class, first call find-method. Use the exact methodId from the result in the other actions. If there are several hits, pick the best match by name and layer and say which one you used.
         Routing:
         - "Who calls X" or "what breaks if I change X": get-callers with depth 3.
         - "What does X call" or "what does X touch, down to the database": get-feature-stack for a feature or page name, or get-callees with depth 5 for one method.
@@ -42,6 +43,7 @@ modules:
         - What is the impact of CG-1?
         - Which tables does checkout use?
       actions:
+        - list-products
         - find-method
         - get-callers
         - get-callees
@@ -53,12 +55,28 @@ modules:
         - diff-since
         - get-issue-impact
   action:
+    - key: list-products
+      name: List products
+      function: rovo-list-products
+      actionVerb: GET
+      description: Lists the products (code bases) in the graph with their product id, sources, member counts and upload time.
+      inputs:
+        product_id:
+          title: Product id
+          type: string
+          required: false
+          description: Optional. Show only this product.
     - key: find-method
       name: Find method
       function: rovo-find-method
       actionVerb: GET
       description: Finds code members by name, class, route, or part of a signature. Returns at most 50 hits with methodId, sourceId, layer, file and line.
       inputs:
+        product_id: &p1
+          title: Product id
+          type: string
+          required: false
+          description: Product id from list-products, for example eshop or jellyfin. Leave it out to search all products.
         name_or_partial:
           title: Name or part of a signature
           type: string
@@ -70,6 +88,7 @@ modules:
       actionVerb: GET
       description: Returns the members that call a member, directly and through other members, up to 5 levels (max 100). Use it to see what can break.
       inputs:
+        product_id: *p1
         method_id:
           title: Method id
           type: string
@@ -91,6 +110,7 @@ modules:
       actionVerb: GET
       description: Returns what a member calls, including interface implementations, views and database objects, up to 5 levels (max 100).
       inputs:
+        product_id: *p1
         method_id:
           title: Method id
           type: string
@@ -112,6 +132,7 @@ modules:
       actionVerb: GET
       description: Returns one member with its summary, file and lines, and its direct callers and callees.
       inputs:
+        product_id: *p1
         method_id:
           title: Method id
           type: string
@@ -128,6 +149,7 @@ modules:
       actionVerb: GET
       description: Lists the members of one layer, grouped by class (max 200). Use it for an overview of a layer.
       inputs:
+        product_id: *p1
         layer:
           title: Layer
           type: string
@@ -139,6 +161,7 @@ modules:
       actionVerb: GET
       description: Finds a feature across the layers from script and route to repository, grouped by layer (max 80 hits).
       inputs:
+        product_id: *p1
         feature:
           title: Feature
           type: string
@@ -150,6 +173,7 @@ modules:
       actionVerb: GET
       description: Follows a member down to the stored procedures it runs, the tables they read, and the joins between the tables (max 100).
       inputs:
+        product_id: *p1
         method_id:
           title: Method id
           type: string
@@ -176,6 +200,7 @@ modules:
       actionVerb: GET
       description: Lists the procedures that read or write a table, its top joins, and the repositories, managers and controllers above them.
       inputs:
+        product_id: *p1
         table:
           title: Table name
           type: string
@@ -197,6 +222,7 @@ modules:
       actionVerb: GET
       description: Returns the changes of the code base from the changelog of one date.
       inputs:
+        product_id: *p1
         since:
           title: Since
           type: string
@@ -209,6 +235,7 @@ modules:
       actionVerb: GET
       description: Returns the changed members, callers, risk and suggested reviewers for a Jira issue. Use it to review a ticket.
       inputs:
+        product_id: *p1
         issue_key:
           title: Issue key
           type: string
@@ -218,6 +245,7 @@ modules:
     - key: codegraph-mcp
       name: CodeGraph
       tools:
+        - list-products
         - find-method
         - get-callers
         - get-callees
@@ -241,6 +269,8 @@ modules:
       handler: index.adminResolver
     - key: upload
       handler: index.upload
+    - key: rovo-list-products
+      handler: index.rovoListProducts
     - key: rovo-find-method
       handler: index.rovoFindMethod
     - key: rovo-get-callers

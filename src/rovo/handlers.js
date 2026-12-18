@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Rovo action handlers (10). createHandlers(tools, opts) -> { '<action-key>': async (payload) => result }.
+ * Rovo action handlers (11). createHandlers(tools, opts) -> { '<action-key>': async (payload) => result }.
  *   tools = src/tools object (snake_case tool names). opts.store (optional) has getAllActiveNodes(scope) for file sizes.
  * Rovo passes inputs as top-level payload fields (all strings) plus `context`.
  * Each result is the tool result plus `meter` {answerTokens, baselineTokens, ratio, files}.
@@ -9,16 +9,17 @@ const { computeMeter, buildLineIndex } = require('./meter');
 
 /** action key -> { tool, handler (exports name suffix), args: [input name, type] } */
 const ACTIONS = {
-  'find-method': { tool: 'find_method', handler: 'rovoFindMethod', args: [['name_or_partial', 's']] },
-  'get-callers': { tool: 'get_callers', handler: 'rovoGetCallers', args: [['method_id', 's'], ['depth', 'n'], ['source_id', 's']] },
-  'get-callees': { tool: 'get_callees', handler: 'rovoGetCallees', args: [['method_id', 's'], ['depth', 'n'], ['source_id', 's']] },
-  'get-method-detail': { tool: 'get_method_detail', handler: 'rovoGetMethodDetail', args: [['method_id', 's'], ['source_id', 's']] },
-  'get-layer-map': { tool: 'get_layer_map', handler: 'rovoGetLayerMap', args: [['layer', 's']] },
-  'get-feature-stack': { tool: 'get_feature_stack', handler: 'rovoGetFeatureStack', args: [['feature', 's']] },
-  'get-db-footprint': { tool: 'get_db_footprint', handler: 'rovoGetDbFootprint', args: [['method_id', 's'], ['feature', 's'], ['depth', 'n'], ['source_id', 's']] },
-  'get-table-usage': { tool: 'get_table_usage', handler: 'rovoGetTableUsage', args: [['table', 's'], ['depth', 'n'], ['source_id', 's']] },
-  'diff-since': { tool: 'diff_since', handler: 'rovoDiffSince', args: [['since', 's'], ['source_id', 's']] },
-  'get-issue-impact': { tool: 'get_issue_impact', handler: 'rovoGetIssueImpact', args: [['issue_key', 's']] },
+  'list-products': { tool: 'list_products', handler: 'rovoListProducts', args: [['product_id', 's']] },
+  'find-method': { tool: 'find_method', handler: 'rovoFindMethod', args: [['name_or_partial', 's'], ['product_id', 's']] },
+  'get-callers': { tool: 'get_callers', handler: 'rovoGetCallers', args: [['method_id', 's'], ['depth', 'n'], ['source_id', 's'], ['product_id', 's']] },
+  'get-callees': { tool: 'get_callees', handler: 'rovoGetCallees', args: [['method_id', 's'], ['depth', 'n'], ['source_id', 's'], ['product_id', 's']] },
+  'get-method-detail': { tool: 'get_method_detail', handler: 'rovoGetMethodDetail', args: [['method_id', 's'], ['source_id', 's'], ['product_id', 's']] },
+  'get-layer-map': { tool: 'get_layer_map', handler: 'rovoGetLayerMap', args: [['layer', 's'], ['product_id', 's']] },
+  'get-feature-stack': { tool: 'get_feature_stack', handler: 'rovoGetFeatureStack', args: [['feature', 's'], ['product_id', 's']] },
+  'get-db-footprint': { tool: 'get_db_footprint', handler: 'rovoGetDbFootprint', args: [['method_id', 's'], ['feature', 's'], ['depth', 'n'], ['source_id', 's'], ['product_id', 's']] },
+  'get-table-usage': { tool: 'get_table_usage', handler: 'rovoGetTableUsage', args: [['table', 's'], ['depth', 'n'], ['source_id', 's'], ['product_id', 's']] },
+  'diff-since': { tool: 'diff_since', handler: 'rovoDiffSince', args: [['since', 's'], ['source_id', 's'], ['product_id', 's']] },
+  'get-issue-impact': { tool: 'get_issue_impact', handler: 'rovoGetIssueImpact', args: [['issue_key', 's'], ['product_id', 's']] },
 };
 
 /** Rovo gets a short impact: tests become a count, each layer shows at most 6 members. The Jira panel keeps the full result. */
@@ -90,7 +91,7 @@ function createHandlers(tools, opts = {}) {
       let result = await tool(built.args);
       if (spec.tool === 'get_issue_impact') result = compactImpact(result);
       if (!result || typeof result !== 'object') return failure(`Tool ${spec.tool} returned no result.`);
-      const meter = result.success ? computeMeter(result, await lineIndex()) : null;
+      const meter = result.success && spec.tool !== 'list_products' ? computeMeter(result, await lineIndex()) : null;
       return { ...result, meter };
     };
   }

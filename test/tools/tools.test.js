@@ -19,11 +19,12 @@ test('tokens(obj) = ceil(JSON length / 4)', () => {
   assert.strictEqual(tokens('abcd'), Math.ceil('"abcd"'.length / 4));
 });
 
-test('definitions list the 10 tools with C# input names', () => {
-  assert.deepStrictEqual(definitions.map((d) => d.name).slice(0, 4), ['find_method', 'get_callers', 'get_callees', 'get_method_detail']);
-  assert.strictEqual(definitions.length, 10);
-  assert.ok('name_or_partial' in definitions[0].inputSchema.properties);
-  assert.ok('source_id' in definitions[1].inputSchema.properties);
+test('definitions list the 11 tools with C# input names', () => {
+  assert.deepStrictEqual(definitions.map((d) => d.name).slice(0, 5), ['list_products', 'find_method', 'get_callers', 'get_callees', 'get_method_detail']);
+  assert.strictEqual(definitions.length, 11);
+  assert.ok('name_or_partial' in definitions[1].inputSchema.properties);
+  assert.ok('source_id' in definitions[2].inputSchema.properties);
+  for (const d of definitions) assert.ok('product_id' in d.inputSchema.properties, d.name);
 });
 
 test('find_method: exact name first, C# output fields, answerTokens', async () => {
@@ -32,7 +33,7 @@ test('find_method: exact name first, C# output fields, answerTokens', async () =
   assert.strictEqual(r.success, true);
   assert.strictEqual(r.error, null);
   assert.strictEqual(r.data.length, 3);
-  assert.deepStrictEqual(Object.keys(r.data[0]), ['methodId', 'sourceId', 'layer', 'memberKind', 'routePath', 'filePath', 'lineStart']);
+  assert.deepStrictEqual(Object.keys(r.data[0]), ['methodId', 'sourceId', 'layer', 'memberKind', 'routePath', 'filePath', 'lineStart', 'productId']);
   assert.strictEqual(r.data[0].sourceId, 'shop-web');
   assert.deepStrictEqual(r.data.map((h) => h.layer).sort(), ['Controller', 'Service', 'Service']);
   assert.strictEqual(r.answerTokens, tokens({ success: r.success, data: r.data, error: r.error }));
