@@ -174,10 +174,11 @@ function createForgeSqlStore({ sql, migrationRunner, now, batchRows = 300, maxSt
     const join = scopeJoin(scope, params);
     const pat = likePattern(String(text).toLowerCase());
     const like = (c) => `LOWER(${c}) LIKE ? ESCAPE '\\\\'`;
-    params.push(pat, pat, pat, pat, String(text).toLowerCase());
+    const q = String(text).toLowerCase();
+    params.push(pat, pat, pat, pat, pat, q, q, '%.' + q.replace(/[\\%_]/g, (c) => '\\' + c));
     const rows = await run(
-      `SELECT ${NODE_COLS} FROM nodes n${join} WHERE (${like('n.id')} OR ${like('n.name')} OR ${like('n.cls')} OR ${like('n.route')}) ` +
-        `ORDER BY CASE WHEN LOWER(n.name) = ? THEN 0 ELSE 1 END, LOWER(n.cls), LOWER(n.name) LIMIT ${max}`,
+      `SELECT ${NODE_COLS} FROM nodes n${join} WHERE (${like('n.id')} OR ${like('n.name')} OR ${like('n.cls')} OR ${like('n.route')} OR ${like("CONCAT(n.cls, '.', n.name)")}) ` +
+        `ORDER BY CASE WHEN LOWER(n.name) = ? THEN 0 WHEN LOWER(CONCAT(n.cls, '.', n.name)) = ? OR LOWER(CONCAT(n.cls, '.', n.name)) LIKE ? ESCAPE '\\\\' THEN 1 ELSE 2 END, LOWER(n.cls), LOWER(n.name) LIMIT ${max}`,
       params
     );
     return rows.map(mapNode);

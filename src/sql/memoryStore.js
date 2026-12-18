@@ -113,13 +113,15 @@ function createMemoryStore(opts = {}) {
     return out;
   }
 
+  /** 0: exact name, 1: Class.Method ends with the query, 2: other match. */
+  const findRank = (n, q) => (lc(n.name) === q ? 0 : n.cls && (lc(`${n.cls}.${n.name}`) === q || lc(`${n.cls}.${n.name}`).endsWith('.' + q)) ? 1 : 2);
   async function findNodes(text, limit = LIMITS.FIND_MAX, scope = {}) {
     const q = lc(text);
     const max = clampInt(limit, 1, LIMITS.FIND_MAX, LIMITS.FIND_MAX);
     const all = await getAllActiveNodes(scope);
     return all
-      .filter((n) => [n.id, n.name, n.cls, n.route].some((f) => f && lc(f).includes(q)))
-      .sort((a, b) => (lc(a.name) === q ? 0 : 1) - (lc(b.name) === q ? 0 : 1) || cmp(a.cls, b.cls) || cmp(a.name, b.name))
+      .filter((n) => [n.id, n.name, n.cls, n.route, n.cls && `${n.cls}.${n.name}`].some((f) => f && lc(f).includes(q)))
+      .sort((a, b) => findRank(a, q) - findRank(b, q) || cmp(a.cls, b.cls) || cmp(a.name, b.name))
       .slice(0, max);
   }
 
