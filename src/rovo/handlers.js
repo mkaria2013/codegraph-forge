@@ -113,9 +113,13 @@ function buildArgs(spec, payload) {
 
 function createHandlers(tools, opts = {}) {
   let indexPromise = null;
+  let indexAt = 0;
   const lineIndex = () => {
     if (!opts.store || typeof opts.store.getAllActiveNodes !== 'function') return Promise.resolve(null);
+    // Rebuild the file index every 10 minutes, so a new upload is measured too.
+    if (indexPromise && Date.now() - indexAt > 10 * 60 * 1000) indexPromise = null;
     if (!indexPromise) {
+      indexAt = Date.now();
       indexPromise = Promise.resolve(opts.store.getAllActiveNodes(opts.scope || {}))
         .then(buildLineIndex)
         .catch(() => null);

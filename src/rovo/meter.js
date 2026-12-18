@@ -48,7 +48,8 @@ function computeMeter(result, lineIndex) {
     const lines = Math.max((lineIndex && lineIndex.get(f)) || 0, seen.get(f) || 0, MIN_LINES);
     baselineTokens += lines * TOKENS_PER_LINE;
   }
-  const ratio = answerTokens > 0 ? Math.round((baselineTokens / answerTokens) * 10) / 10 : 0;
+  // No files in the answer means no honest baseline: report no ratio instead of 0.
+  const ratio = answerTokens > 0 && baselineTokens > 0 ? Math.round((baselineTokens / answerTokens) * 10) / 10 : null;
   return { answerTokens, baselineTokens, ratio, files: files.length };
 }
 
