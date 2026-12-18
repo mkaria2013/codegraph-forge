@@ -83,6 +83,7 @@ async function handleUpload(request, { store, getSecret }) {
     const res = await store.ingestChunk(chunk);
     return reply(res.ok ? 200 : 400, res);
   } catch (e) {
+    console.error('upload failed:', e && (e.code || e.name), e && e.message ? String(e.message).slice(0, 300) : '');
     return fail(500, 'server error'); // The message is not returned, so no internal detail leaks.
   }
 }

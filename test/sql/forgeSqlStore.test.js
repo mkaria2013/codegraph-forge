@@ -121,19 +121,50 @@ test('ingest: a middle chunk does not activate and does not switch sources', asy
   assert.ok(!log.some((l) => l.text.startsWith('INSERT INTO sources')));
 });
 
-test('ingest: last chunk activates in one statement, then deletes the old version', async () => {
-  const { sql, log } = fakeSql(uploadAnswers({ total: 2, received: 2, active: 'old-version-1' }));
+test('ingest: last chunk activates in one statement, drops its upload row, then deletes the old version chunk by chunk', async () => {
+  let marked = null;
+  const base = uploadAnswers({ total: 2, received: 2, active: 'old-version-1' });
+  const answer = (text, params) => {
+    if (text.startsWith('INSERT INTO uploads') && params[0] === 'old-version-1') marked = 'old-version-1';
+    if (text.startsWith('SELECT upload_id FROM uploads')) return marked ? [{ upload_id: marked }] : [];
+    if (text.startsWith('SELECT source_id FROM sources WHERE active_version')) return [];
+    if (text.startsWith('SELECT DISTINCT chunk_idx')) return [{ chunk_idx: 0 }, { chunk_idx: 1 }];
+    return base(text, params);
+  };
+  const { sql, log } = fakeSql(answer);
   const store = createForgeSqlStore({ sql });
   const chunks = makeChunks(fixture(), 2, 'upload-0002');
   const res = await store.ingestChunk(chunks[1]);
   assert.deepStrictEqual(res, { ok: true, received: 2, total: 2, activated: true });
-  const iSwitch = log.findIndex((l) => l.text.startsWith('INSERT INTO sources'));
+  const at = (pred) => log.findIndex(pred);
+  const iSwitch = at((l) => l.text.startsWith('INSERT INTO sources'));
   assert.ok(iSwitch > 0);
   assert.deepStrictEqual(log[iSwitch].params.slice(0, 3), ['shop-web', 'shop', 'upload-0002']);
-  const deletes = log.map((l, i) => ({ ...l, i })).filter((l) => /^DELETE FROM (nodes|edges|commits|commit_methods) WHERE version = \?$/.test(l.text));
-  assert.strictEqual(deletes.length, 4);
-  assert.ok(deletes.every((d) => d.i > iSwitch && d.params[0] === 'old-version-1'));
-  assert.ok(log.slice(iSwitch).some((l) => l.text.startsWith('DELETE FROM uploads')));
+  // The new version's upload row goes first, so a later purge can never delete the live version.
+  const iDrop = at((l) => l.text.startsWith('DELETE FROM uploads') && l.params[0] === 'upload-0002');
+  const iMark = at((l) => l.text.startsWith('INSERT INTO uploads') && l.params[0] === 'old-version-1');
+  assert.ok(iSwitch < iDrop && iDrop < iMark);
+  const deletes = log.map((l, i) => ({ ...l, i })).filter((l) => /^DELETE FROM (nodes|edges|commits|commit_methods) WHERE version = \? AND chunk_idx = \?$/.test(l.text));
+  assert.strictEqual(deletes.length, 8);
+  assert.ok(deletes.every((d) => d.i > iMark && d.params[0] === 'old-version-1'));
+  assert.ok(!log.some((l) => /^DELETE FROM (nodes|edges|commits|commit_methods) WHERE version = \?$/.test(l.text)), 'no unbounded delete');
+  assert.ok(log.slice(deletes[7].i).some((l) => l.text.startsWith('DELETE FROM uploads') && l.params[0] === 'old-version-1'));
+});
+
+test('purge: a live version in uploads loses only its upload row, never its data', async () => {
+  const answer = (text, params) => {
+    if (text.startsWith('SELECT upload_id FROM uploads')) return [{ upload_id: 'live-1' }];
+    if (text.startsWith('SELECT source_id FROM sources WHERE active_version')) return params[0] === 'live-1' ? [{ source_id: 'shop-web' }] : [];
+    if (text.startsWith('SELECT DISTINCT chunk_idx')) return [{ chunk_idx: 0 }];
+    return uploadAnswers({ total: 2 })(text, params);
+  };
+  const { sql, log } = fakeSql(answer);
+  const store = createForgeSqlStore({ sql });
+  const [c0] = makeChunks(fixture(), 2, 'upload-0001');
+  await store.ingestChunk(c0);
+  const live = log.filter((l) => l.params[0] === 'live-1');
+  assert.ok(!live.some((l) => /^DELETE FROM (nodes|edges|commits|commit_methods)/.test(l.text)));
+  assert.ok(live.some((l) => l.text.startsWith('DELETE FROM uploads')));
 });
 
 test('ingest: retry of a stored chunk deletes only that chunk rows, then writes them again', async () => {
@@ -153,18 +184,23 @@ test('ingest: retry after activation answers ok and writes nothing', async () =>
   const [, c1] = makeChunks(fixture(), 2, 'upload-0001');
   const res = await store.ingestChunk(c1);
   assert.deepStrictEqual(res, { ok: true, received: 2, total: 2, activated: true });
-  assert.deepStrictEqual(log.map((l) => l.text.slice(0, 18)), ['SELECT upload_id F', 'SELECT active_vers']);
+  // Only the cleanup of the upload row, in case a failure came after activation. No data rows are written.
+  assert.deepStrictEqual(log.map((l) => l.text.slice(0, 18)), ['SELECT upload_id F', 'SELECT active_vers', 'DELETE FROM upload', 'DELETE FROM upload']);
+  assert.ok(log.slice(2).every((l) => l.params[0] === 'upload-0001'));
 });
 
 test('ingest: expired uploads are deleted with their rows', async () => {
-  const answer = (text) => (text.startsWith('SELECT upload_id FROM uploads') ? [{ upload_id: 'stale-upload-1' }] : uploadAnswers({ total: 2 })(text));
+  const answer = (text) => (text.startsWith('SELECT upload_id FROM uploads') ? [{ upload_id: 'stale-upload-1' }]
+    : text.startsWith('SELECT DISTINCT chunk_idx') ? [{ chunk_idx: 0 }] : uploadAnswers({ total: 2 })(text));
   const { sql, log } = fakeSql(answer);
   const store = createForgeSqlStore({ sql, now: () => 10 * 3600 * 1000 });
   const [c0] = makeChunks(fixture(), 2, 'upload-0001');
   await store.ingestChunk(c0);
   const sel = log.find((l) => l.text.startsWith('SELECT upload_id FROM uploads'));
   assert.deepStrictEqual(sel.params, [10 * 3600 * 1000 - 60 * 60 * 1000]);
-  assert.strictEqual(log.filter((l) => l.params[0] === 'stale-upload-1').length, 6);
+  const stale = log.filter((l) => l.params[0] === 'stale-upload-1');
+  assert.strictEqual(stale.filter((l) => /^DELETE FROM (nodes|edges|commits|commit_methods) WHERE version = \? AND chunk_idx = \?$/.test(l.text)).length, 4);
+  assert.strictEqual(stale.filter((l) => /^DELETE FROM (uploads|upload_chunks)/.test(l.text)).length, 2);
 });
 
 test('ingest: total or sourceId that differs from the stored upload returns ok false', async () => {
@@ -212,26 +248,33 @@ test('reads: getNode and getNodesByLayer bind the hash and the layer', async () 
   assert.match(log[1].text, /LIMIT 200$/);
 });
 
-test('reads: getNeighbors uses one statement for callers, with an implements union and both ids lists bound', async () => {
+test('reads: getNeighbors reads the live version once, then binds it in the direct and implements statements', async () => {
   const idA = 'A.run()';
   const idB = 'B.run()';
-  const answer = (text, params) => [
+  const answer = (text) => /^SELECT active_version/.test(text) ? [{ active_version: 'v1' }] : /impl\.type/.test(text) ? [] : [
     { id: 'C.x()', source_id: 'shop-web', name: 'x', cls: 'C', ns: '', layer: 'Service', kind: 'Method', file: 'c.cs', line: 3, line_end: 4, route: null, role: null, summary: null, hash: '', edge_type: 'calls', via_hash: hashId(idB) },
     { id: 'D.y()', source_id: 'shop-web', name: 'y', cls: 'D', ns: '', layer: 'Service', kind: 'Method', file: 'd.cs', line: 3, line_end: 4, route: null, role: null, summary: null, hash: '', edge_type: 'calls', via_hash: hashId(idA) },
   ];
   const { sql, log } = fakeSql(answer);
   const store = createForgeSqlStore({ sql });
   const rows = await store.getNeighbors([idA, idB], 'callers', 'shop-web');
-  assert.strictEqual(log.length, 1);
-  assert.match(log[0].text, /UNION ALL/);
-  assert.match(log[0].text, /impl\.type = 'implements'/);
-  assert.deepStrictEqual(log[0].params, ['shop-web', hashId(idA), hashId(idB), 'shop-web', hashId(idA), hashId(idB)]);
+  assert.strictEqual(log.length, 3);
+  assert.deepStrictEqual(log[0].params, ['shop-web']);
+  assert.ok(!/JOIN sources/.test(log[1].text + log[2].text), 'no sources join in the neighbor statements');
+  assert.deepStrictEqual(log[1].params, ['v1', 'v1', hashId(idA), hashId(idB)]);
+  assert.match(log[2].text, /impl\.type = 'implements'/);
+  assert.deepStrictEqual(log[2].params, ['v1', 'v1', 'v1', hashId(idA), hashId(idB)]);
   // Rows come back in the order of the requested ids, with viaId mapped from the hash.
   assert.deepStrictEqual(rows.map((r) => [r.viaId, r.node.id, r.edgeType]), [[idA, 'D.y()', 'calls'], [idB, 'C.x()', 'calls']]);
 
   await store.getNeighbors([idA], 'callees', 'shop-web');
-  assert.match(log[1].text, /e\.from_hash IN/);
-  assert.match(log[1].text, /'implements' AS edge_type/);
+  assert.match(log[4].text, /e\.from_hash IN/);
+  assert.match(log[5].text, /'implements' AS edge_type/);
+
+  // No live version for the source: no neighbor statements run.
+  const empty = fakeSql(() => []);
+  assert.deepStrictEqual(await createForgeSqlStore({ sql: empty.sql }).getNeighbors([idA], 'callers', 'gone'), []);
+  assert.strictEqual(empty.log.length, 1);
 });
 
 test('reads: getAllActiveNodes pages with LIMIT and OFFSET', async () => {
@@ -260,4 +303,19 @@ test('reads: listSources maps columns and parses meta', async () => {
   const { sql } = fakeSql(() => [{ source_id: 's', product_id: 'p', active_version: 'v', meta: '{"tool":"t"}', updated_at: 'now' }]);
   const store = createForgeSqlStore({ sql });
   assert.deepStrictEqual(await store.listSources(), [{ sourceId: 's', productId: 'p', activeVersion: 'v', meta: { tool: 't' }, updatedAt: 'now' }]);
+});
+
+test('activation: a version that is neither live nor an upload in progress is marked for purge', async () => {
+  const base = uploadAnswers({ total: 2, received: 2, active: 'old-version-1' });
+  const answer = (text, params) => {
+    if (text === 'SELECT DISTINCT version FROM nodes') return [{ version: 'upload-0002' }, { version: 'orphan-9' }, { version: 'busy-3' }];
+    if (text === 'SELECT active_version FROM sources') return [{ active_version: 'upload-0002' }];
+    if (text === 'SELECT upload_id FROM uploads') return [{ upload_id: 'busy-3' }];
+    return base(text, params);
+  };
+  const { sql, log } = fakeSql(answer);
+  const store = createForgeSqlStore({ sql });
+  await store.ingestChunk(makeChunks(fixture(), 2, 'upload-0002')[1]);
+  const marked = log.filter((l) => l.text.startsWith('INSERT INTO uploads') && l.text.includes('started_at = 0')).map((l) => l.params[0]);
+  assert.deepStrictEqual(marked.sort(), ['old-version-1', 'orphan-9']);
 });

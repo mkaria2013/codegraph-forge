@@ -151,16 +151,17 @@ test('get_issue_impact reviewers: authors of other commits, issue authors only w
 
 test('forge store: getNeighbors binds edge types; new reads bind parameters', async () => {
   const log = [];
-  const sql = { prepare: (text) => ({ bindParams: (...params) => ({ execute: async () => { log.push({ text, params }); return { rows: [] }; } }) }) };
+  const sql = { prepare: (text) => ({ bindParams: (...params) => ({ execute: async () => { log.push({ text, params }); return { rows: /^SELECT active_version/.test(text) ? [{ active_version: 'v1' }] : [] }; } }) }) };
   const store = createForgeSqlStore({ sql });
   await store.getNeighbors(['a'], 'callers', 's1', ['calls', 'reads']);
-  assert.match(log[0].text, /e\.type IN \(\?,\?\)/);
-  assert.strictEqual(log[0].params.filter((p) => p === 'calls').length, 1);
+  assert.match(log[1].text, /e\.type IN \(\?,\?\)/);
+  assert.strictEqual(log[1].params.filter((p) => p === 'calls').length, 1);
+  const n = log.length;
   await store.findFeatureNodes('50%', 9999, { productId: 'p' });
-  assert.match(log[1].text, /LIMIT 200$/);
-  assert.ok(!log[1].text.includes('50'));
+  assert.match(log[n].text, /LIMIT 200$/);
+  assert.ok(!log[n].text.includes('50'));
   await store.getRecentCommits({ productId: 'p' });
-  assert.match(log[2].text, /ORDER BY c\.date DESC LIMIT 300$/);
+  assert.match(log[n + 1].text, /ORDER BY c\.date DESC LIMIT 300$/);
 });
 
 test('eshop sample: CG-1 medium or high, CG-3 low, callers have no class containers, checkout stack', async () => {

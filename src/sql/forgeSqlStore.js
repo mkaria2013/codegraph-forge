@@ -80,17 +80,62 @@ function createForgeSqlStore({ sql, migrationRunner, now, batchRows = 300, maxSt
   }
 
   const DATA_TABLES = ['nodes', 'edges', 'commits', 'commit_methods'];
-  async function deleteVersion(version) {
-    for (const t of DATA_TABLES) await run(`DELETE FROM ${t} WHERE version = ?`, [version]);
+  const PURGE_BUDGET_MS = 8000; // keeps the web trigger well under its time limit
+  /**
+   * Delete one version, one upload chunk at a time (index version, chunk_idx). One DELETE for a large graph
+   * (Bitwarden: 100k rows) hit the TiDB per-query memory limit. Stops at the deadline and returns false;
+   * the next call continues. Returns true when the version is gone.
+   */
+  async function deleteVersion(version, deadline = Infinity) {
+    for (const t of DATA_TABLES) {
+      const parts = await run(`SELECT DISTINCT chunk_idx FROM ${t} WHERE version = ?`, [version]);
+      for (const p of parts) {
+        if (Date.now() > deadline) return false;
+        await run(`DELETE FROM ${t} WHERE version = ? AND chunk_idx = ?`, [version, p.chunk_idx]);
+      }
+    }
+    return true;
   }
   async function dropUpload(uploadId) {
     await run('DELETE FROM upload_chunks WHERE upload_id = ?', [uploadId]);
     await run('DELETE FROM uploads WHERE upload_id = ?', [uploadId]);
   }
-  async function purgeExpired(nowMs) {
-    const cutoff = nowMs - LIMITS.UPLOAD_TTL_MINUTES * 60 * 1000;
-    const old = await run('SELECT upload_id FROM uploads WHERE started_at < ?', [cutoff]);
-    for (const r of old) { await deleteVersion(r.upload_id); await dropUpload(r.upload_id); }
+  /** Mark a version for deletion: an uploads row with started_at 0 is expired, so purgeExpired deletes it. */
+  async function markForPurge(version, sourceId) {
+    await run('INSERT INTO uploads (upload_id, source_id, total, meta, started_at) VALUES (?, ?, 0, NULL, 0) ON DUPLICATE KEY UPDATE started_at = 0', [version, sourceId]);
+  }
+  /**
+   * Delete expired uploads and versions marked for purge. A live version is never deleted: only its uploads row goes.
+   * Errors are logged and do not fail the upload; the work continues on the next call.
+   */
+  async function purgeExpired(nowMs, budgetMs = PURGE_BUDGET_MS) {
+    const deadline = Date.now() + budgetMs;
+    try {
+      const cutoff = nowMs - LIMITS.UPLOAD_TTL_MINUTES * 60 * 1000;
+      const old = await run('SELECT upload_id FROM uploads WHERE started_at < ?', [cutoff]);
+      for (const r of old) {
+        const live = await run('SELECT source_id FROM sources WHERE active_version = ?', [r.upload_id]);
+        if (live.length) { await dropUpload(r.upload_id); continue; }
+        if (!(await deleteVersion(r.upload_id, deadline))) return;
+        await dropUpload(r.upload_id);
+      }
+    } catch (e) {
+      console.error('purge failed, retry on next upload:', e && (e.code || e.message));
+    }
+  }
+  /** Mark versions that are neither live nor an upload in progress (left by an old failed delete). */
+  async function markOrphans(sourceId) {
+    try {
+      // DISTINCT on the primary key prefix only; the filter runs here, not in a join over every row.
+      const versions = await run('SELECT DISTINCT version FROM nodes');
+      const keep = new Set([
+        ...(await run('SELECT active_version FROM sources')).map((r) => r.active_version),
+        ...(await run('SELECT upload_id FROM uploads')).map((r) => r.upload_id),
+      ]);
+      for (const r of versions) if (!keep.has(r.version)) await markForPurge(r.version, sourceId);
+    } catch (e) {
+      console.error('orphan scan failed:', e && (e.code || e.message));
+    }
   }
 
   async function ingestChunk(chunk, nowMs) {
@@ -101,7 +146,10 @@ function createForgeSqlStore({ sql, migrationRunner, now, batchRows = 300, maxSt
 
     // Retry of the last chunk after activation: report success, change nothing.
     const live = await run('SELECT active_version FROM sources WHERE source_id = ?', [sourceId]);
-    if (live.length && live[0].active_version === uploadId) return { ok: true, received: total, total, activated: true };
+    if (live.length && live[0].active_version === uploadId) {
+      await dropUpload(uploadId); // a retry after a failure that came after activation
+      return { ok: true, received: total, total, activated: true };
+    }
 
     await run('INSERT IGNORE INTO uploads (upload_id, source_id, total, meta, started_at) VALUES (?, ?, ?, NULL, ?)', [uploadId, sourceId, total, t]);
     const up = (await run('SELECT source_id, total FROM uploads WHERE upload_id = ?', [uploadId]))[0];
@@ -148,8 +196,11 @@ function createForgeSqlStore({ sql, migrationRunner, now, batchRows = 300, maxSt
         'ON DUPLICATE KEY UPDATE product_id = VALUES(product_id), active_version = VALUES(active_version), meta = VALUES(meta), updated_at = VALUES(updated_at)',
       [sourceId, meta.productId, uploadId, JSON.stringify(meta), new Date(t).toISOString()]
     );
-    if (oldVersion && oldVersion !== uploadId) await deleteVersion(oldVersion);
+    // The new version is live. Drop its uploads row first, so purgeExpired can never treat it as expired.
     await dropUpload(uploadId);
+    if (oldVersion && oldVersion !== uploadId) await markForPurge(oldVersion, sourceId);
+    await markOrphans(sourceId);
+    await purgeExpired(t);
     return { ok: true, received, total, activated: true };
   }
 
@@ -226,25 +277,29 @@ function createForgeSqlStore({ sql, migrationRunner, now, batchRows = 300, maxSt
     const types = Array.isArray(edgeTypes) && edgeTypes.length ? edgeTypes.map(String) : null;
     const typeSql = types ? ` AND e.type IN (${marks(types.length)})` : '';
     const out = [];
-    for (const part of chunkArray([...byHash.keys()], 300)) {
+    // Look up the live version first and pass it as a value. A JOIN on sources inside one UNION made TiDB plan
+    // over all edges and hit the per-query memory limit on large graphs (Bitwarden, 66k edges).
+    const live = await run('SELECT active_version FROM sources WHERE source_id = ?', [sourceId]);
+    if (!live.length || !live[0].active_version) return [];
+    const v = live[0].active_version;
+    for (const part of chunkArray([...byHash.keys()], 200)) {
       const m = marks(part.length);
       const direct = callers
         ? `SELECT ${NODE_COLS}, e.type AS edge_type, e.to_hash AS via_hash FROM edges e ` +
-          'JOIN sources s ON s.source_id = ? AND s.active_version = e.version ' +
-          `JOIN nodes n ON n.version = e.version AND n.id_hash = e.from_hash WHERE e.to_hash IN (${m})${typeSql}`
+          `JOIN nodes n ON n.version = ? AND n.id_hash = e.from_hash WHERE e.version = ? AND e.to_hash IN (${m})${typeSql}`
         : `SELECT ${NODE_COLS}, e.type AS edge_type, e.from_hash AS via_hash FROM edges e ` +
-          'JOIN sources s ON s.source_id = ? AND s.active_version = e.version ' +
-          `JOIN nodes n ON n.version = e.version AND n.id_hash = e.to_hash WHERE e.from_hash IN (${m})${typeSql}`;
+          `JOIN nodes n ON n.version = ? AND n.id_hash = e.to_hash WHERE e.version = ? AND e.from_hash IN (${m})${typeSql}`;
       const resolved = callers
         ? `SELECT ${NODE_COLS}, 'calls' AS edge_type, impl.from_hash AS via_hash FROM edges impl ` +
-          'JOIN sources s ON s.source_id = ? AND s.active_version = impl.version ' +
-          "JOIN edges c ON c.version = impl.version AND c.to_hash = impl.to_hash AND c.type = 'calls' " +
-          `JOIN nodes n ON n.version = impl.version AND n.id_hash = c.from_hash WHERE impl.type = 'implements' AND impl.from_hash IN (${m})`
+          "JOIN edges c ON c.version = ? AND c.to_hash = impl.to_hash AND c.type = 'calls' " +
+          `JOIN nodes n ON n.version = ? AND n.id_hash = c.from_hash WHERE impl.version = ? AND impl.type = 'implements' AND impl.from_hash IN (${m})`
         : `SELECT ${NODE_COLS}, 'implements' AS edge_type, called.from_hash AS via_hash FROM edges called ` +
-          'JOIN sources s ON s.source_id = ? AND s.active_version = called.version ' +
-          "JOIN edges im ON im.version = called.version AND im.to_hash = called.to_hash AND im.type = 'implements' " +
-          `JOIN nodes n ON n.version = called.version AND n.id_hash = im.from_hash WHERE called.type = 'calls' AND called.from_hash IN (${m})`;
-      const rows = await run(`${direct} UNION ALL ${resolved}`, [sourceId, ...part, ...(types || []), sourceId, ...part]);
+          "JOIN edges im ON im.version = ? AND im.to_hash = called.to_hash AND im.type = 'implements' " +
+          `JOIN nodes n ON n.version = ? AND n.id_hash = im.from_hash WHERE called.version = ? AND called.type = 'calls' AND called.from_hash IN (${m})`;
+      const rows = [
+        ...(await run(direct, [v, v, ...part, ...(types || [])])),
+        ...(await run(resolved, [v, v, v, ...part])),
+      ];
       for (const r of rows) out.push({ node: mapNode(r), edgeType: r.edge_type, viaId: byHash.get(r.via_hash) });
     }
     // Remove duplicates and keep the order of the requested ids.
