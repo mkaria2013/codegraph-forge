@@ -20,7 +20,10 @@ const LIMITS = {
   MAX_CHUNKS: 500,
   FIND_MAX: 50,
   TRAVERSE_MAX_DEPTH: 5,
-  TRAVERSE_MAX_NODES: 100,
+  TRAVERSE_WALK_MAX: 3000, // a walk stops after this many members and says so (walkLimit)
+  TRAVERSE_SHOW_MAX: 40, // members listed in one answer (one page); the answer gives total and next offset
+  HUB_CALLERS: 50, // a member with more direct callers (or callees) than this is listed, not expanded, and reported in hubs
+  FEATURE_SEED_MAX: 100, // feature words: seed members read from the store
   FEATURE_STACK_MAX: 80,
   LAYER_MAP_MAX: 200,
   MAX_COMMITS: 300,
@@ -126,9 +129,12 @@ module.exports = { PROTOCOL_VERSION, EDGE_TYPES, LAYER_ORDER, LIMITS, HEADERS, K
  * @property {string} issueKey
  * @property {'ok'|'no-source'|'no-commits'|'no-methods'} state
  * @property {{sha:string, author:string, date:string, message:string, sourceId:string}[]} commits  newest first, max 20
- * @property {ImpactMember[]} changed        members the commits changed (depth 0), max 50
- * @property {{layer:string, members:ImpactMember[]}[]} path  callers (depth -3..-1) + changed + callees (1..3), grouped by layer in LAYER_ORDER; Test layer last; max 15 members per layer
- * @property {{name:string, access:'reads'|'writes'|'executes'}[]} tables  database objects reached
+ * @property {number} commitsTotal
+ * @property {ImpactMember[]} changed        members the commits changed (depth 0), max 15; changedTotal is the full count
+ * @property {number} changedTotal
+ * @property {{layer:string, count:number, more:number, members:ImpactMember[]}[]} path  callers (depth -3..-1) + changed + callees (1..3), grouped by layer in LAYER_ORDER; Test layer last; max 10 members per layer, without methodId and sourceId; count is all members of the layer, more = count - listed; the Test layer lists no members, only count
+ * @property {{name:string, access:'reads'|'writes'|'executes'}[]} tables  database objects reached, max 20
+ * @property {number} tablesTotal
  * @property {{score:number, level:'low'|'medium'|'high', reasons:{label:string, points:number}[]}} risk  score 0..100
  * @property {{name:string, commits:number, lastDate:string}[]} reviewers  max 3, people who changed the same members or their direct callers before, excluding authors of this issue's commits when others exist
  * @property {{dependents:number, directCallers:number, layersCrossed:number, testsCovering:number}} stats

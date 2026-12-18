@@ -11,6 +11,7 @@
 const { LIMITS, LAYER_ORDER } = require('../../contracts/graph-v2');
 const { ok, err } = require('./tokens');
 const { FLOW_EDGES, DB_EDGES, shortClass, layerRank, bfs, bySource } = require('./walk');
+const { groupResults, asBool } = require('./group');
 const { getIssueImpact, withTokens } = require('./issueImpact');
 
 const isBlank = (v) => v === undefined || v === null || String(v).trim() === '';
@@ -20,16 +21,14 @@ const toHit = (n) => ({
   methodId: n.id, sourceId: n.sourceId, layer: n.layer, memberKind: n.kind, routePath: n.route, filePath: n.file, lineStart: n.line,
 });
 
-/** Traversal item. Same fields as GraphNodeResult in C#. */
-const toGraphNode = (n, depth, edgeType) => ({
-  methodId: n.id, name: n.name, className: n.cls, namespace: n.ns, layer: n.layer, filePath: n.file, lineStart: n.line, depth, edgeType,
-});
-
 /** Full node record (CodeNode in C#). */
 const toRecord = (n) => ({
   methodId: n.id, sourceId: n.sourceId, name: n.name, className: n.cls, namespace: n.ns, layer: n.layer, memberKind: n.kind,
   filePath: n.file, lineStart: n.line, lineEnd: n.lineEnd, routePath: n.route, role: n.role, summary: n.summary, bodyHash: n.hash,
 });
+
+const INCLUDE_TESTS_PROP = { type: 'boolean', description: 'List Test-layer members. Default false: the answer gives only the count in "tests".' };
+const OFFSET_PROP = { type: 'integer', minimum: 0, description: `Page start. Default 0. A page lists at most ${LIMITS.TRAVERSE_SHOW_MAX} members; use next.offset from the answer for the next page.` };
 
 const PRODUCT_PROP = { type: 'string', description: 'Product id from list_products, such as eshop or jellyfin. Limits the answer to that product. Omit to search all products.' };
 
@@ -46,7 +45,7 @@ const definitions = [
   },
   {
     name: 'get_callers',
-    description: `Get recursive active caller chains for an exact method_id. Depth is capped at ${LIMITS.TRAVERSE_MAX_DEPTH} and output at ${LIMITS.TRAVERSE_MAX_NODES} nodes.`,
+    description: `Get recursive active callers of an exact method_id, grouped by layer and class. Depth is capped at ${LIMITS.TRAVERSE_MAX_DEPTH}. A page lists ${LIMITS.TRAVERSE_SHOW_MAX} members (entry points and database writers first); the answer gives total, tests, hubs and next.offset. A member with more than ${LIMITS.HUB_CALLERS} direct callers is listed but not expanded; it is named in hubs.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -54,13 +53,15 @@ const definitions = [
         method_id: { type: 'string', description: 'Exact MethodId returned by find_method.' },
         depth: { type: 'integer', minimum: 1, maximum: 5, description: 'Traversal depth from 1 through 5.' },
         source_id: { type: 'string', description: 'Source id from find_method. Required when the same method id exists in more than one source.' },
+        include_tests: INCLUDE_TESTS_PROP,
+        offset: OFFSET_PROP,
       },
       required: ['method_id'],
     },
   },
   {
     name: 'get_callees',
-    description: 'Get recursive active callee chains for an exact method_id, resolving interface calls to implementations.',
+    description: `Get recursive active callees of an exact method_id, resolving interface calls to implementations, grouped by layer and class. A page lists ${LIMITS.TRAVERSE_SHOW_MAX} members; the answer gives total, tests, hubs and next.offset.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -68,6 +69,8 @@ const definitions = [
         method_id: { type: 'string', description: 'Exact MethodId returned by find_method.' },
         depth: { type: 'integer', minimum: 1, maximum: 5, description: 'Traversal depth from 1 through 5.' },
         source_id: { type: 'string', description: 'Source id from find_method. Required when the same method id exists in more than one source.' },
+        include_tests: INCLUDE_TESTS_PROP,
+        offset: OFFSET_PROP,
       },
       required: ['method_id'],
     },
@@ -81,32 +84,36 @@ const definitions = [
         product_id: PRODUCT_PROP,
         method_id: { type: 'string', description: 'Exact MethodId returned by find_method.' },
         source_id: { type: 'string', description: 'Source id from find_method. Required when the same method id exists in more than one source.' },
+        include_tests: INCLUDE_TESTS_PROP,
       },
       required: ['method_id'],
     },
   },
   {
     name: 'get_layer_map',
-    description: `Get active members of one layer (Controller, Api, Service, Manager, Repository, Model, Test, Page, View, Script, Route, Procedure, Table, Other), grouped by class. At most ${LIMITS.LAYER_MAP_MAX} members.`,
+    description: `Get active members of one layer (Controller, Api, Service, Manager, Repository, Model, Test, Page, View, Script, Route, Procedure, Table, Other), grouped by class. A page lists at most ${LIMITS.LAYER_MAP_MAX} members; the answer gives truncated and next.offset.`,
     inputSchema: {
       type: 'object',
       properties: {
         product_id: PRODUCT_PROP,
         layer: { type: 'string', description: 'Layer name.' },
-        limit: { type: 'integer', minimum: 1, maximum: LIMITS.LAYER_MAP_MAX, description: `Maximum members. Default and cap: ${LIMITS.LAYER_MAP_MAX}.` },
+        limit: { type: 'integer', minimum: 1, maximum: LIMITS.LAYER_MAP_MAX, description: `Page size. Default and cap: ${LIMITS.LAYER_MAP_MAX}.` },
+        offset: OFFSET_PROP,
       },
       required: ['layer'],
     },
   },
   {
     name: 'get_feature_stack',
-    description: `Find a feature across layers. Matches members by name, class, route or file, expands callees down to Procedure and Table and callers up to Page, View and Script, and groups the result by layer. At most ${LIMITS.FEATURE_STACK_MAX} members.`,
+    description: `Find a feature across layers. Matches members by name, class, route or file, expands callees down to Procedure and Table and callers up to Page, View and Script, and groups the result by layer, then class. A page lists ${LIMITS.TRAVERSE_SHOW_MAX} members (entry points and database writers first); the answer gives total, tests, hubs and next.offset.`,
     inputSchema: {
       type: 'object',
       properties: {
         product_id: PRODUCT_PROP,
         feature: { type: 'string', description: 'Feature or page name, such as Checkout or Basket.' },
-        limit: { type: 'integer', minimum: 1, maximum: LIMITS.FEATURE_STACK_MAX, description: `Maximum members. Default and cap: ${LIMITS.FEATURE_STACK_MAX}.` },
+        limit: { type: 'integer', minimum: 1, maximum: LIMITS.FEATURE_STACK_MAX, description: `Page size. Default ${LIMITS.TRAVERSE_SHOW_MAX}, cap ${LIMITS.FEATURE_STACK_MAX}.` },
+        include_tests: INCLUDE_TESTS_PROP,
+        offset: OFFSET_PROP,
       },
       required: ['feature'],
     },
@@ -127,7 +134,7 @@ const definitions = [
   },
   {
     name: 'get_table_usage',
-    description: 'List the members that read, write or execute a table, and the callers above them, grouped by layer. At most 100 members.',
+    description: 'List the members that read, write or execute a table, and the callers above them, grouped by layer and class. A page lists ' + LIMITS.TRAVERSE_SHOW_MAX + ' members; the answer gives total, tests, hubs and next.offset.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -135,6 +142,8 @@ const definitions = [
         table: { type: 'string', description: 'Table name, such as BasketItem or dbo.BasketItem.' },
         depth: { type: 'integer', minimum: 1, maximum: 5, description: 'Levels of callers above the table. Default 3.' },
         source_id: { type: 'string', description: 'Source id. Optional.' },
+        include_tests: INCLUDE_TESTS_PROP,
+        offset: OFFSET_PROP,
       },
       required: ['table'],
     },
@@ -215,24 +224,45 @@ function createTools(store, scope = {}) {
     return { node: found[0] };
   }
 
-  /** Breadth-first walk, one store query per level. Skips "joins" edges. Stops at the node cap. */
-  async function traverse(root, depth, direction, limit = LIMITS.TRAVERSE_MAX_NODES) {
-    const results = [];
-    const visited = new Set([root.id]);
-    let frontier = [root.id];
-    for (let level = 1; level <= depth && frontier.length && results.length < limit; level++) {
-      const rows = await store.getNeighbors(frontier, direction, root.sourceId, FLOW_EDGES);
-      const next = [];
-      for (const r of rows) {
-        if (r.edgeType === 'joins' || !FLOW_EDGES.includes(r.edgeType) || visited.has(r.node.id)) continue;
-        visited.add(r.node.id);
-        results.push(toGraphNode(r.node, level, r.edgeType));
-        next.push(r.node.id);
-        if (results.length >= limit) break;
+  /** Name of a node for hubs: Class.Member. */
+  const label = (n) => shortClass(n.cls) + '.' + n.name;
+  const pageArgs = (args) => {
+    const offset = args.offset === undefined || args.offset === null || args.offset === '' ? 0 : args.offset;
+    if (!Number.isInteger(offset) || offset < 0) return { error: 'offset must be a whole number, 0 or more.' };
+    return { offset, includeTests: asBool(args.include_tests) };
+  };
+  /** hubs entries with the exact follow-up call. At most 10 are listed; hubsTotal gives all. */
+  async function hubList(hubs, direction, productId, extra = {}) {
+    if (!hubs.length) return {};
+    const key = direction === 'callers' ? 'callers' : 'callees';
+    const list = [...hubs].sort((x, y) => y.count - x.count || String(x.node.id).localeCompare(String(y.node.id))).slice(0, 10).map((h) => {
+      const e = { name: label(h.node), [key]: h.count };
+      if (h.root && extra.rootCall === false) e.root = true;
+      else {
+        const call = { tool: direction === 'callers' ? 'get_callers' : 'get_callees', method_id: h.node.id };
+        if (productId) call.product_id = productId;
+        e.call = call;
       }
-      frontier = next;
-    }
-    return results;
+      return e;
+    });
+    return { hubs: list, hubsTotal: hubs.length };
+  }
+
+  /** Walk from one node. Returns a page. */
+  async function walkPage(root, depth, direction, { offset = 0, includeTests = false, limit, hub = true } = {}) {
+    const res = await bfs(store, [root], direction, depth, {
+      skipLayers: includeTests ? undefined : new Set(['Test']), hubMax: hub ? LIMITS.HUB_CALLERS : 0,
+    });
+    const items = res.nodes.map((r) => ({ node: r.node, depth: r.depth, edgeType: r.edgeType }));
+    const productId = (await productMap()).get(root.sourceId) || null;
+    const page = groupResults(items, { offset, includeTests, limit, tests: [...res.skipped].map((id) => root.sourceId + '\u0000' + id) });
+    const out = { root: root.id, sourceId: root.sourceId, productId, ...page };
+    // A hub root lists its direct members only: say so.
+    const rootHub = res.hubs.find((h) => h.root);
+    Object.assign(out, await hubList(res.hubs.map((h) => (h.root ? { ...h, root: true } : h)), direction, productId, { rootCall: false }));
+    if (rootHub && out.hubs) out.hubNote = 'The root has more than ' + LIMITS.HUB_CALLERS + ' direct members. They are listed, and their own ' + (direction === 'callers' ? 'callers' : 'callees') + ' are not expanded. Call the tool on one listed member for more.';
+    if (res.limited) out.walkLimit = { reached: true, limit: LIMITS.TRAVERSE_WALK_MAX, hint: 'The walk stopped early. Use a smaller depth.' };
+    return out;
   }
 
   async function find_method(args = {}) {
@@ -249,8 +279,9 @@ function createTools(store, scope = {}) {
     if (!r.node) return err(r.error);
     const depth = args.depth === undefined || args.depth === null ? 1 : args.depth;
     if (!Number.isInteger(depth) || depth < 1 || depth > LIMITS.TRAVERSE_MAX_DEPTH) return err('depth must be between 1 and 5.');
-    const nodes = await traverse(r.node, depth, direction);
-    return ok({ root: r.node.id, sourceId: r.node.sourceId, productId: (await productMap()).get(r.node.sourceId) || null, nodes });
+    const p = pageArgs(args);
+    if (p.error) return err(p.error);
+    return ok(await walkPage(r.node, depth, direction, p));
   }
 
   const get_callers = (args = {}) => walk(args, 'callers');
@@ -259,7 +290,14 @@ function createTools(store, scope = {}) {
   async function get_method_detail(args = {}) {
     const r = await resolve(args);
     if (!r.node) return err(r.error);
-    const [callers, callees] = await Promise.all([traverse(r.node, 1, 'callers'), traverse(r.node, 1, 'callees')]);
+    const includeTests = asBool(args.include_tests);
+    const side = async (direction) => {
+      const res = await bfs(store, [r.node], direction, 1, { skipLayers: includeTests ? undefined : new Set(['Test']) });
+      const page = groupResults(res.nodes.map((x) => ({ node: x.node, depth: x.depth, edgeType: x.edgeType })), { includeTests, tests: [...res.skipped].map((id) => r.node.sourceId + '\u0000' + id) });
+      if (page.next) page.next = { tool: direction === 'callers' ? 'get_callers' : 'get_callees', method_id: r.node.id, offset: page.next.offset };
+      return page;
+    };
+    const [callers, callees] = await Promise.all([side('callers'), side('callees')]);
     return ok({ node: toRecord(r.node), callers, callees });
   }
 
@@ -282,7 +320,11 @@ function createTools(store, scope = {}) {
     const layer = normLayer(args.layer);
     const bad = await unknownProduct(args);
     if (bad) return err(bad);
-    const nodes = await store.getNodesByLayer(layer, limit, scopeFor(args));
+    const offset = args.offset === undefined || args.offset === null ? 0 : args.offset;
+    if (!Number.isInteger(offset) || offset < 0) return err('offset must be a whole number, 0 or more.');
+    const fetched = await store.getNodesByLayer(layer, offset + limit + 1, scopeFor(args));
+    const nodes = fetched.slice(offset, offset + limit);
+    const more = fetched.length > offset + limit;
     const multi = new Set(nodes.map((n) => n.sourceId)).size > 1;
     const groups = new Map();
     for (const n of nodes) {
@@ -293,35 +335,60 @@ function createTools(store, scope = {}) {
       if (n.file !== g.filePath) m.filePath = n.file;
       g.members.push(m);
     }
-    return ok({ layer, count: nodes.length, classes: [...groups.values()] });
+    const out = { layer, count: nodes.length, offset, truncated: more };
+    if (more) out.next = { offset: offset + nodes.length };
+    return ok({ ...out, classes: [...groups.values()] });
   }
 
   async function get_feature_stack(args = {}) {
     if (isBlank(args.feature)) return err('feature is required.');
-    const limit = limitOf(args.limit, LIMITS.FEATURE_STACK_MAX);
-    if (limit === null) return err(`limit must be between 1 and ${LIMITS.FEATURE_STACK_MAX}.`);
+    const limit = limitOf(args.limit, LIMITS.TRAVERSE_SHOW_MAX);
+    if (limit === null || limit > LIMITS.FEATURE_STACK_MAX) return err(`limit must be between 1 and ${LIMITS.FEATURE_STACK_MAX}.`);
+    const p = pageArgs(args);
+    if (p.error) return err(p.error);
     const bad = await unknownProduct(args);
     if (bad) return err(bad);
-    const seeds = await store.findFeatureNodes(String(args.feature).trim(), Math.max(1, Math.ceil(limit / 2)), scopeFor(args));
+    const seeds = await store.findFeatureNodes(String(args.feature).trim(), LIMITS.FEATURE_SEED_MAX, scopeFor(args));
     const found = new Map(); // sourceId\0id -> {node, depth}
+    const testIds = new Set();
+    const hubs = [];
+    let limited = false;
     const add = (n, depth) => {
       const k = n.sourceId + '\u0000' + n.id;
-      if (!found.has(k) && found.size < limit) found.set(k, { node: n, depth });
+      if (!found.has(k)) found.set(k, { node: n, depth });
     };
     seeds.forEach((n) => add(n, 0));
-    for (const [, roots] of bySource(seeds)) {
-      const down = await bfs(store, roots, 'callees', 4, { stopLayers: new Set(['Procedure', 'Table']), cap: limit });
-      const up = await bfs(store, roots, 'callers', 4, { stopLayers: new Set(['Page', 'View', 'Script']), cap: limit });
+    const skip = p.includeTests ? undefined : new Set(['Test']);
+    for (const [sid, roots] of bySource(seeds.filter((n) => p.includeTests || n.layer !== 'Test'))) {
+      const opt = { skipLayers: skip, hubMax: LIMITS.HUB_CALLERS };
+      const down = await bfs(store, roots, 'callees', 4, { ...opt, stopLayers: new Set(['Procedure', 'Table']) });
+      const up = await bfs(store, roots, 'callers', 4, { ...opt, stopLayers: new Set(['Page', 'View', 'Script']) });
       down.nodes.forEach((r) => add(r.node, r.depth));
       up.nodes.forEach((r) => add(r.node, -r.depth));
+      for (const id of [...down.skipped, ...up.skipped]) testIds.add(sid + '\u0000' + id);
+      down.hubs.forEach((h) => hubs.push({ ...h, direction: 'callees' }));
+      up.hubs.forEach((h) => hubs.push({ ...h, direction: 'callers' }));
+      limited = limited || down.limited || up.limited;
     }
-    const groups = new Map();
-    for (const { node: n, depth } of found.values()) {
-      const m = { methodId: n.id, sourceId: n.sourceId, memberKind: n.kind, className: shortClass(n.cls), name: n.name, filePath: n.file, lineStart: n.line, depth };
-      if (n.route) m.routePath = n.route;
-      (groups.get(n.layer) || groups.set(n.layer, []).get(n.layer)).push(m);
+    const pm = await productMap();
+    const page = groupResults([...found.values()], { limit, offset: p.offset, includeTests: p.includeTests, tests: [...testIds] });
+    const out = { feature: String(args.feature).trim(), ...page };
+    if (seeds.length >= LIMITS.FEATURE_SEED_MAX) out.seedsCapped = { limit: LIMITS.FEATURE_SEED_MAX, hint: 'More members match this word. Use a longer, more specific feature text.' };
+    // Hubs: one list, with the follow-up call of each.
+    const seen = new Set();
+    const hubItems = hubs.filter((h) => { const k = h.node.id + h.direction; if (seen.has(k)) return false; seen.add(k); return true; });
+    if (hubItems.length) {
+      const list = [...hubItems].sort((x, y) => y.count - x.count || String(x.node.id).localeCompare(String(y.node.id))).slice(0, 10).map((h) => {
+        const call = { tool: h.direction === 'callers' ? 'get_callers' : 'get_callees', method_id: h.node.id };
+        const pid = pm.get(h.node.sourceId);
+        if (pid) call.product_id = pid;
+        return { name: label(h.node), [h.direction]: h.count, call };
+      });
+      out.hubs = list;
+      out.hubsTotal = hubItems.length;
     }
-    return ok({ feature: String(args.feature).trim(), count: found.size, layers: sortedGroups(groups).map(([layer, members]) => ({ layer, members })) });
+    if (limited) out.walkLimit = { reached: true, limit: LIMITS.TRAVERSE_WALK_MAX, hint: 'The walk stopped early. Use a more specific feature text.' };
+    return ok(out);
   }
 
   /** Procedures, tables and access types reached from root nodes (one source each). */
@@ -372,33 +439,51 @@ function createTools(store, scope = {}) {
     if (isBlank(args.table)) return err('table is required.');
     const depth = depthOf(args.depth, 3);
     if (depth === null) return err('depth must be between 1 and 5.');
+    const p = pageArgs(args);
+    if (p.error) return err(p.error);
     const text = String(args.table).trim().replace(/^db:table:/i, '');
     const lc = text.toLowerCase();
     const hits = (await store.findNodes(text, LIMITS.FIND_MAX, scopeFor(args))).filter((n) => n.layer === 'Table');
     const exact = hits.filter((n) => [n.name, `${n.cls}.${n.name}`, n.id].some((v) => String(v).toLowerCase() === lc || String(v).toLowerCase().endsWith('.' + lc) || String(v).toLowerCase().endsWith(':' + lc)));
     const tables = exact.length ? exact : hits;
     if (!tables.length) return err(`Table was not found: ${text}`);
-    const members = new Map(); // layer -> list
-    const seen = new Set();
-    let count = 0;
+    const items = new Map(); // sourceId\0id -> item (nearest first)
+    const testIds = new Set();
+    const hubs = [];
+    let limited = false;
     const put = (n, d, access) => {
       const k = n.sourceId + '\u0000' + n.id;
-      if (seen.has(k) || count >= 100) return;
-      seen.add(k);
-      count++;
-      const m = { methodId: n.id, className: shortClass(n.cls), name: n.name, filePath: n.file, lineStart: n.line, depth: d };
-      if (access) m.access = access;
-      (members.get(n.layer) || members.set(n.layer, []).get(n.layer)).push(m);
+      if (!items.has(k)) items.set(k, { node: n, depth: d, edgeType: access, access });
     };
+    const pm = await productMap();
     for (const [sid, group] of bySource(tables)) {
       const direct = await store.getNeighbors(group.map((n) => n.id), 'callers', sid, DB_EDGES);
       direct.forEach((r) => put(r.node, 1, r.edgeType));
-      if (depth > 1 && direct.length) {
-        const up = await bfs(store, [...new Map(direct.map((r) => [r.node.id, r.node])).values()], 'callers', depth - 1, { cap: 100 });
+      const live = [...new Map(direct.filter((r) => p.includeTests || r.node.layer !== 'Test').map((r) => [r.node.id, r.node])).values()];
+      if (depth > 1 && live.length) {
+        const up = await bfs(store, live, 'callers', depth - 1, { skipLayers: p.includeTests ? undefined : new Set(['Test']), hubMax: LIMITS.HUB_CALLERS });
         up.nodes.forEach((r) => put(r.node, r.depth + 1));
+        for (const id of up.skipped) testIds.add(sid + '\u0000' + id);
+        up.hubs.forEach((h) => hubs.push(h));
+        limited = limited || up.limited;
       }
     }
-    return ok({ table: tables.map((t) => t.name).join(', '), count, layers: sortedGroups(members).map(([layer, list]) => ({ layer, members: list })) });
+    // Direct accessors of the table were put with access; deeper members have no access field.
+    const page = groupResults([...items.values()].map((i) => (i.depth === 1 ? i : { ...i, access: undefined, edgeType: undefined })), { limit: undefined, offset: p.offset, includeTests: p.includeTests, tests: [...testIds] });
+    const out = { table: tables.map((t) => t.name).join(', '), ...page };
+    if (hubs.length) {
+      const seen = new Set();
+      const uniq = hubs.filter((h) => (seen.has(h.node.id) ? false : seen.add(h.node.id)));
+      out.hubs = [...uniq].sort((x, y) => y.count - x.count || String(x.node.id).localeCompare(String(y.node.id))).slice(0, 10).map((h) => {
+        const call = { tool: 'get_callers', method_id: h.node.id };
+        const pid = pm.get(h.node.sourceId);
+        if (pid) call.product_id = pid;
+        return { name: label(h.node), callers: h.count, call };
+      });
+      out.hubsTotal = uniq.length;
+    }
+    if (limited) out.walkLimit = { reached: true, limit: LIMITS.TRAVERSE_WALK_MAX, hint: 'The walk stopped early. Use a smaller depth.' };
+    return ok(out);
   }
 
   async function diff_since(args = {}) {

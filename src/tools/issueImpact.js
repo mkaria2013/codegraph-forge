@@ -11,8 +11,8 @@ const { FLOW_EDGES, DB_EDGES, shortClass, layerRank, bfs, bySource } = require('
 const DEPTH = 3;
 const REVIEWER_WINDOW_DAYS = 90;
 const MAX_COMMITS = 20;
-const MAX_CHANGED = 50;
-const MAX_PER_LAYER = 15;
+const MAX_CHANGED = 15;
+const MAX_PER_LAYER = 10;
 const MAX_TABLES = 20;
 const DROP_KINDS = new Set(['Type', 'Project', 'Field']);
 
@@ -23,7 +23,7 @@ const toMember = (n, depth) => ({
 
 function emptyImpact(issueKey, state, commits = []) {
   return {
-    issueKey, state, commits, changed: [], path: [], tables: [],
+    issueKey, state, commits, commitsTotal: commits.length, changed: [], changedTotal: 0, path: [], tables: [], tablesTotal: 0,
     risk: { score: 0, level: 'low', reasons: [] },
     reviewers: [], stats: { dependents: 0, directCallers: 0, layersCrossed: 0, testsCovering: 0 }, answerTokens: 0,
   };
@@ -106,10 +106,14 @@ async function getIssueImpact(store, scope, issueKey, sourceId) {
   for (const m of members.values()) (byLayer.get(m.layer) || byLayer.set(m.layer, []).get(m.layer)).push(m);
   const path = [...byLayer.entries()]
     .sort((a, b) => layerRank(a[0]) - layerRank(b[0]))
-    .map(([layer, list]) => ({
-      layer,
-      members: list.sort((a, b) => Math.abs(a.depth) - Math.abs(b.depth) || a.depth - b.depth || a.name.localeCompare(b.name)).slice(0, MAX_PER_LAYER),
-    }));
+    .map(([layer, list]) => {
+      const sorted = list.sort((a, b) => Math.abs(a.depth) - Math.abs(b.depth) || a.depth - b.depth || a.name.localeCompare(b.name) || String(a.methodId).localeCompare(String(b.methodId)));
+      // Test members are not listed, only counted. get_callers with include_tests lists them.
+      const shown = layer === 'Test' ? [] : sorted.slice(0, MAX_PER_LAYER);
+      // Path members are short: no methodId and no sourceId (the changed list has them). find_method gives the id of any name.
+      const slim = shown.map(({ methodId, sourceId, ...m }) => m);
+      return { layer, count: sorted.length, more: sorted.length - shown.length, members: slim };
+    });
 
   // Stats and risk.
   const nonTest = new Map();
@@ -148,9 +152,9 @@ async function getIssueImpact(store, scope, issueKey, sourceId) {
     .sort((a, b) => b.commits - a.commits || Date.parse(b.lastDate) - Date.parse(a.lastDate)).slice(0, 3);
 
   const impact = {
-    issueKey: key, state: 'ok', commits: commitsOut,
-    changed: changed.map((n) => members.get(n.sourceId + '\u0000' + n.id)).slice(0, MAX_CHANGED),
-    path, tables, risk, reviewers,
+    issueKey: key, state: 'ok', commits: commitsOut, commitsTotal: commits.length,
+    changed: changed.map((n) => members.get(n.sourceId + '\u0000' + n.id)).slice(0, MAX_CHANGED), changedTotal: changed.length,
+    path, tables, tablesTotal: tableEdges.size, risk, reviewers,
     stats: { dependents, directCallers, layersCrossed, testsCovering },
     answerTokens: 0,
   };

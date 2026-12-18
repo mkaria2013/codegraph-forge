@@ -5,6 +5,7 @@ const { createMemoryStore } = require('../../src/sql/memoryStore');
 const { createTools, definitions, tokens } = require('../../src/tools');
 const { LIMITS } = require('../../contracts/graph-v2');
 const { fixture, makeChunks } = require('../sql/helpers');
+const { flat } = require('./flat');
 
 async function loaded(graph = fixture(), extraSources = []) {
   const store = createMemoryStore();
@@ -62,39 +63,40 @@ test('get_callers: depth 1 and depth 3 with depth, edgeType and skip of visited 
   const { tools } = await loaded();
   const repoAdd = ID('Add', 'BasketRepository');
   const d1 = await tools.get_callers({ method_id: repoAdd });
-  assert.deepStrictEqual(d1.data.nodes.map((n) => [n.name, n.className, n.depth, n.edgeType]), [['AddItem', 'BasketService', 1, 'calls']]);
+  assert.deepStrictEqual(flat(d1.data).map((n) => [n.name, n.className, n.depth, n.edgeType || 'calls']), [['AddItem', 'BasketService', 1, 'calls']]);
   assert.strictEqual(d1.data.root, repoAdd);
   assert.strictEqual(d1.data.sourceId, 'shop-web');
   const d3 = await tools.get_callers({ method_id: repoAdd, depth: 3 });
-  const names = d3.data.nodes.map((n) => `${n.className}.${n.name}@${n.depth}`);
+  const names = flat(d3.data).map((n) => `${n.className}.${n.name}@${n.depth}`);
   // BasketService.AddItem is called through the interface by BasketController.AddItem (interface resolution).
-  assert.deepStrictEqual(names, ['BasketService.AddItem@1', 'BasketController.AddItem@2', 'basket.js.addToBasket@3']);
-  assert.deepStrictEqual(Object.keys(d3.data.nodes[0]), ['methodId', 'name', 'className', 'namespace', 'layer', 'filePath', 'lineStart', 'depth', 'edgeType']);
+  // Listed by layer (LAYER_ORDER). Entry points come first in the paging order (see paging.test.js).
+  assert.deepStrictEqual(names, ['js.addToBasket@3', 'BasketController.AddItem@2', 'BasketService.AddItem@1']);
+  assert.deepStrictEqual(Object.keys(flat(d3.data).find((n) => n.className === 'BasketService')), ['layer', 'className', 'filePath', 'methodId', 'name', 'lineStart', 'depth']);
+  assert.strictEqual(d3.data.total, 3);
+  assert.strictEqual(d3.data.truncated, false);
 });
 
 test('get_callees: resolves an interface call to the implementation', async () => {
   const { tools } = await loaded();
   const r = await tools.get_callees({ method_id: ID('AddItem', 'BasketController'), depth: 1 });
-  const pairs = r.data.nodes.map((n) => `${n.className}.${n.name}:${n.edgeType}`).sort();
+  const pairs = flat(r.data).map((n) => `${n.className}.${n.name}:${n.edgeType || 'calls'}`).sort();
   assert.deepStrictEqual(pairs, ['BasketService.AddItem:implements', 'IBasketService.AddItem:calls']);
 });
 
 test('get_callees: depth 5 walks to the table; joins edges are skipped', async () => {
   const { tools } = await loaded();
   const r = await tools.get_callees({ method_id: ID('AddItem', 'BasketController'), depth: 5 });
-  const tables = r.data.nodes.filter((n) => n.layer === 'Table');
+  const all = flat(r.data);
+  const tables = all.filter((n) => n.layer === 'Table');
   assert.deepStrictEqual(tables.map((t) => t.name), ['BasketItem']);
-  assert.ok(r.data.nodes.every((n) => n.edgeType !== 'joins'));
-  assert.ok(Math.max(...r.data.nodes.map((n) => n.depth)) <= 5);
-  // BFS order: depths never go down.
-  const depths = r.data.nodes.map((n) => n.depth);
-  assert.deepStrictEqual(depths, [...depths].sort((a, b) => a - b));
+  assert.ok(all.every((n) => n.edgeType !== 'joins'));
+  assert.ok(Math.max(...all.map((n) => n.depth)) <= 5);
   // From a table: "joins" is not followed, so Basket does not reach BasketItem.
   const t = await tools.get_callers({ method_id: ID('Basket', 'dbo'), depth: 1 });
-  assert.ok(t.data.nodes.every((n) => n.name !== 'BasketItem'));
+  assert.ok(flat(t.data).every((n) => n.name !== 'BasketItem'));
 });
 
-test('traversal: one store query per level and a cap of 100 nodes', async () => {
+test('traversal: one store query per level; a root with more than 50 callees lists all of them, in pages, and is not expanded', async () => {
   const g = fixture();
   g.nodes = [{ ...g.nodes[0], id: 'root', name: 'root', cls: 'R' }];
   g.edges = [];
@@ -108,7 +110,12 @@ test('traversal: one store query per level and a cap of 100 nodes', async () => 
   const counting = { ...store, getNeighbors: (...a) => { calls++; return store.getNeighbors(...a); } };
   const tools = createTools(counting, { productId: 'shop' });
   const r = await tools.get_callees({ method_id: 'root', depth: 5 });
-  assert.strictEqual(r.data.nodes.length, LIMITS.TRAVERSE_MAX_NODES);
+  assert.strictEqual(r.data.total, 150);
+  assert.strictEqual(r.data.shown, LIMITS.TRAVERSE_SHOW_MAX);
+  assert.strictEqual(r.data.truncated, true);
+  assert.deepStrictEqual(r.data.next, { offset: 40 });
+  assert.strictEqual(r.data.hubs[0].callees, 150);
+  assert.strictEqual(r.data.hubs[0].root, true);
   assert.strictEqual(calls, 1);
 });
 
@@ -140,8 +147,8 @@ test('get_method_detail: full record and direct callers and callees', async () =
   assert.strictEqual(r.data.node.summary, 'Adds an item to the basket.');
   assert.strictEqual(r.data.node.className, 'BasketService');
   assert.ok('bodyHash' in r.data.node && 'lineEnd' in r.data.node);
-  assert.deepStrictEqual(r.data.callers.map((n) => `${n.className}.${n.name}`), ['BasketController.AddItem']);
-  assert.deepStrictEqual(r.data.callees.map((n) => `${n.className}.${n.name}`).sort(), ['BasketRepository.Add', 'IBasketService.AddItem']);
+  assert.deepStrictEqual(flat(r.data.callers).map((n) => `${n.className}.${n.name}`), ['BasketController.AddItem']);
+  assert.deepStrictEqual(flat(r.data.callees).map((n) => `${n.className}.${n.name}`).sort(), ['BasketRepository.Add', 'IBasketService.AddItem']);
   assert.ok(r.answerTokens > 0);
   assert.strictEqual((await tools.get_method_detail({ method_id: 'nope' })).success, false);
 });

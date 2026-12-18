@@ -29,7 +29,9 @@ async function main() {
     else {
       row.success = r.success; row.answerTokens = r.answerTokens;
       const d = r.data;
-      row.items = Array.isArray(d) ? d.length : d && Array.isArray(d.nodes) ? d.nodes.length : d && d.members ? d.members.length : d && d.layers ? d.layers.reduce((a, l) => a + l.members.length, 0) : d && d.path ? d.path.reduce((a, l) => a + l.members.length, 0) : undefined;
+      const inLayers = (x) => x.layers.reduce((a, l) => a + (l.classes ? l.classes.reduce((b, c) => b + c.members.length, 0) : l.members.length), 0);
+      row.items = Array.isArray(d) ? d.length : d && d.layers ? inLayers(d) : d && d.path ? d.path.reduce((a, l) => a + l.members.length, 0) : undefined;
+      if (d && d.total !== undefined) { row.total = d.total; row.tests = d.tests; row.hubs = d.hubsTotal || 0; row.truncated = d.truncated; }
       if (!r.success) { row.error = r.error; row.flag = 'ERROR'; }
       else if (expectNonEmpty && row.items === 0) row.flag = 'EMPTY';
       if (r.answerTokens > 8000) row.flag = (row.flag ? row.flag + ',' : '') + 'OVER8000';

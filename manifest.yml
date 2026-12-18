@@ -35,6 +35,8 @@ modules:
         - "Overview of a layer": get-layer-map.
         - One member with its direct links: get-method-detail.
         If an action says no source is published, tell the user to ask a Jira admin to open Jira settings, Apps, CodeGraph, and publish a solution.
+        Large answers are pages. Read these fields of every list answer: total (all members), shown, offset, truncated, next.offset, tests (test members, listed only with include_tests=true), omittedByLayer (members not yet listed per layer), entryPoints, hubs (members with more than 50 direct callers or callees that were not expanded, each with the exact call to expand it), walkLimit, seedsCapped.
+        Never present a truncated list as complete. If truncated is true, or tests is more than 0, or hubs exist, say what was left out in one line, for example "Showing 40 of 213. Not shown: 812 tests, 3 Service members, 2 hubs not expanded (IRepository.GetByIdAsync has 1042 callers)." Then offer to show more: call the same action with offset set to next.offset, call it with include_tests=true to list the tests, or call get-callers on a hub with the method_id and product_id given in its call field. If entryOverPage is true, say that the entry points alone fill more than one page. For get-issue-impact, read omitted and next in the same way.
         Answer format: one sentence with the answer. Then a list grouped by layer, one line per member: Layer: Class.Method (file:line). For an issue, also give the risk score with its top reasons, the suggested reviewers as plain names (no links), and the number of tests that cover it. Keep the list to the most important members; say "+N more" for the rest. Show only members that the action returned.
         End with "Tokens used: N (about X x fewer than reading the files)". Take N from meter.answerTokens and X from meter.ratio of the last action. If meter is empty, write only "Tokens used: N".
       conversationStarters:
@@ -86,7 +88,7 @@ modules:
       name: Get callers
       function: rovo-get-callers
       actionVerb: GET
-      description: Returns the members that call a member, directly and through other members, up to 5 levels (max 100). Use it to see what can break.
+      description: Returns the members that call a member, directly and through other members, up to 5 levels, grouped by layer and class, 40 per page (entry points and database writers first). The answer gives total, tests, hubs and next.offset. Use it to see what can break.
       inputs:
         product_id: *p1
         method_id:
@@ -104,11 +106,21 @@ modules:
           type: string
           required: false
           description: Only when the same methodId exists in more than one source.
+        include_tests: &it1
+          title: Include tests
+          type: string
+          required: false
+          description: "true to list Test-layer members. Default false: the answer gives only the count in tests."
+        offset: &o1
+          title: Offset
+          type: string
+          required: false
+          description: Page start. Default 0. Use next.offset from the previous answer to get the next 40 members.
     - key: get-callees
       name: Get callees
       function: rovo-get-callees
       actionVerb: GET
-      description: Returns what a member calls, including interface implementations, views and database objects, up to 5 levels (max 100).
+      description: Returns what a member calls, including interface implementations, views and database objects, up to 5 levels, grouped by layer and class, 40 per page. The answer gives total, tests, hubs and next.offset.
       inputs:
         product_id: *p1
         method_id:
@@ -126,6 +138,8 @@ modules:
           type: string
           required: false
           description: Only when the same methodId exists in more than one source.
+        include_tests: *it1
+        offset: *o1
     - key: get-method-detail
       name: Get method detail
       function: rovo-get-method-detail
@@ -143,11 +157,12 @@ modules:
           type: string
           required: false
           description: Only when the same methodId exists in more than one source.
+        include_tests: *it1
     - key: get-layer-map
       name: Get layer map
       function: rovo-get-layer-map
       actionVerb: GET
-      description: Lists the members of one layer, grouped by class (max 200). Use it for an overview of a layer.
+      description: Lists the members of one layer, grouped by class, 200 per page. The answer says if more exist and gives next.offset.
       inputs:
         product_id: *p1
         layer:
@@ -155,11 +170,12 @@ modules:
           type: string
           required: true
           description: One of Controller, Api, Service, Manager, Repository, Model, Test, Page, View, Script, Route, StoredProcedure, Table, Other.
+        offset: *o1
     - key: get-feature-stack
       name: Get feature stack
       function: rovo-get-feature-stack
       actionVerb: GET
-      description: Finds a feature across the layers from script and route to repository, grouped by layer (max 80 hits).
+      description: Finds a feature across the layers from script and route to repository, grouped by layer and class, 40 members per page. The answer gives total, tests, hubs and next.offset.
       inputs:
         product_id: *p1
         feature:
@@ -167,6 +183,8 @@ modules:
           type: string
           required: true
           description: A page, route or feature word, for example Checkout, Basket or /Order/MyOrders.
+        include_tests: *it1
+        offset: *o1
     - key: get-db-footprint
       name: Get database footprint
       function: rovo-get-db-footprint
@@ -198,7 +216,7 @@ modules:
       name: Get table usage
       function: rovo-get-table-usage
       actionVerb: GET
-      description: Lists the procedures that read or write a table, its top joins, and the repositories, managers and controllers above them.
+      description: Lists the members that read or write a table, and the callers above them, grouped by layer and class, 40 per page. The answer gives total, tests, hubs and next.offset.
       inputs:
         product_id: *p1
         table:
@@ -216,6 +234,8 @@ modules:
           type: string
           required: false
           description: Only when the same name exists in more than one source.
+        include_tests: *it1
+        offset: *o1
     - key: diff-since
       name: Diff since
       function: rovo-diff-since

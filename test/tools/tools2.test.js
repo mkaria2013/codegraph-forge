@@ -13,6 +13,7 @@ async function load(graph, sourceId = 'shop-web', productId) {
   for (const c of makeChunks(graph, 2, 'upload-0001', sourceId)) await store.ingestChunk(c);
   return { store, tools: createTools(store, { productId: productId || graph.meta.productId }) };
 }
+const { flat } = require('./flat');
 const ID = (name, cls) => fixture().nodes.find((n) => n.name === name && n.cls === cls).id;
 
 test('definitions: 11 tools with name, description and inputSchema', () => {
@@ -28,10 +29,10 @@ test('get_callers and get_callees: a contains edge never appears', async () => {
   g.edges.push({ from: 'Shop.Core.BasketService', to: m, type: 'contains' }, { from: 'Shop.Core.Ref', to: m, type: 'references' }, { from: m, to: 'Shop.Core.Ref', type: 'references' });
   const { tools } = await load(g, 'shop-web', 'shop');
   const up = await tools.get_callers({ method_id: m, depth: 3 });
-  assert.ok(up.data.nodes.length > 0);
-  assert.ok(up.data.nodes.every((n) => !['Shop.Core.BasketService', 'Shop.Core.Ref'].includes(n.methodId) && !['contains', 'references'].includes(n.edgeType)));
+  assert.ok(flat(up.data).length > 0);
+  assert.ok(flat(up.data).every((n) => !['Shop.Core.BasketService', 'Shop.Core.Ref'].includes(n.methodId) && !['contains', 'references'].includes(n.edgeType)));
   const down = await tools.get_callees({ method_id: m, depth: 3 });
-  assert.ok(down.data.nodes.every((n) => n.methodId !== 'Shop.Core.Ref'));
+  assert.ok(flat(down.data).every((n) => n.methodId !== 'Shop.Core.Ref'));
 });
 
 test('get_layer_map: groups by class, limit and errors', async () => {
@@ -53,8 +54,11 @@ test('get_feature_stack: members by layer, callees to Table, callers to Script',
   const layers = r.data.layers.map((l) => l.layer);
   for (const l of ['Script', 'View', 'Controller', 'Service', 'Repository', 'Procedure', 'Table']) assert.ok(layers.includes(l), l);
   assert.deepStrictEqual(layers, [...layers].sort((a, b) => LAYER_ORDER.indexOf(a) - LAYER_ORDER.indexOf(b)));
-  assert.ok(r.data.count <= LIMITS.FEATURE_STACK_MAX);
-  assert.strictEqual((await tools.get_feature_stack({ feature: 'basket', limit: 3 })).data.count, 3);
+  assert.ok(r.data.total <= LIMITS.FEATURE_STACK_MAX);
+  const p = await tools.get_feature_stack({ feature: 'basket', limit: 3 });
+  assert.strictEqual(p.data.shown, 3);
+  assert.strictEqual(p.data.truncated, true);
+  assert.deepStrictEqual(p.data.next, { offset: 3 });
   assert.strictEqual((await tools.get_feature_stack({ feature: '' })).success, false);
 });
 
@@ -73,7 +77,7 @@ test('get_table_usage: members that touch a table, grouped by layer', async () =
   const { tools } = await load(fixture());
   const r = await tools.get_table_usage({ table: 'BasketItem' });
   assert.strictEqual(r.success, true);
-  const direct = r.data.layers.flatMap((l) => l.members).filter((m) => m.access);
+  const direct = flat(r.data).filter((m) => m.access);
   assert.deepStrictEqual(direct.map((m) => m.access).sort(), ['reads', 'writes']);
   assert.ok(r.data.layers.some((l) => l.layer === 'Repository'));
   assert.strictEqual((await tools.get_table_usage({ table: 'Nope' })).success, false);
@@ -171,8 +175,8 @@ test('eshop sample: CG-1 medium or high, CG-3 low, callers have no class contain
   const ids = (await tools.find_method({ name_or_partial: 'BasketService.AddItemToBasket' })).data.map((h) => h.methodId);
   const impl = ids.find((i) => i.includes('.Services.BasketService.'));
   const up = await tools.get_callers({ method_id: impl, depth: 3 });
-  assert.ok(up.data.nodes.length > 0);
-  for (const n of up.data.nodes) {
+  assert.ok(flat(up.data).length > 0);
+  for (const n of flat(up.data)) {
     const [node] = await store.getNode(n.methodId, { productId: 'eshop' });
     assert.ok(!['Type', 'Project'].includes(node.kind), `${node.kind} ${node.id}`);
   }

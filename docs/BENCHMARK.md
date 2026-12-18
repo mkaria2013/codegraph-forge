@@ -292,3 +292,59 @@ Other facts, no action needed:
 - Upload size: 15, 35 and 37 chunks of 1 MiB (14.7, 34.6 and 36.4 MiB). Upload time was not measured here; `test/load/measure.js` has the estimate model.
 - Empty result seen once: `get_feature_stack` for `MarketingInitiativeConstants` (Bitwarden, an early version of the feature-word picker); the picker now uses `*Controller` and `*Model` names only and the flag is gone.
 - The token ratios compare against grep on the real files. A smart agent that reads only the needed lines would do better than the baselines here, and CodeGraph answers contain JSON field names that cost tokens (problem 1).
+
+## After T-121 (compact answers, paging, no silent loss)
+
+Same graphs, same 60 targets (5 hubs and 5 endpoints per repo, depth 3, as in "Tool latency and size"). Numbers from `scripts/bench/run-tools.js` and `scripts/bench/token-baseline.js`. Memory store, so no Forge SQL latency.
+
+### What changed
+- `get_callers`, `get_callees`, `get_method_detail`, `get_table_usage` and `get_feature_stack` now return `layers: [{layer, count, classes: [{className, filePath, members: [{methodId, name, lineStart, depth, edgeType?, access?, routePath?}]}]}]`. Namespace, class name and file path appear once per class. `edgeType` appears only when it is not `calls`. `methodId` stays on every member, so it can be passed to the other tools.
+- A page lists 40 members (`LIMITS.TRAVERSE_SHOW_MAX`). `total` counts all members. `offset` input (default 0) and `next.offset` give the next page. All pages of one query hold every member exactly once.
+- Order inside the pages: entry points (Controller, Api, Page, View, Route, Script) first, then members with a database edge (writes, executes, reads), then nearest depth, then name, then id. If entry points alone fill more than one page, the answer has `entryOverPage: true`.
+- Test members are not listed. The answer has `tests: N`, `showTests: {include_tests: true}` and `omittedByLayer.Test`. Input `include_tests` (true or "true") lists them. A Rovo action input is a string; `buildArgs` has the new type `b`.
+- Hub rule: a member with more than 50 direct callers (callees for `get_callees`; test members do not count unless `include_tests`) is listed and not expanded. The answer has `hubs: [{name, callers, call: {tool, method_id, product_id}}]` (10 at most; `hubsTotal` counts all). If the root itself has more than 50 direct members, all of them are listed (in pages) and not expanded; the hub entry has `root: true` and `hubNote` says so.
+- The walk has no 100-member cap now. It stops at 3000 members (`LIMITS.TRAVERSE_WALK_MAX`) and then says `walkLimit`. `get_feature_stack` has `seedsCapped` when more than 100 members match the feature text.
+- `omittedByLayer` gives the members that are not listed yet (after this page) per layer, and the hidden tests under `Test`.
+- `get_layer_map` has `offset`, `truncated` and `next`. `get_issue_impact`: path layers have `count` and `more`; the Test layer has a count and no members; path members have no methodId and sourceId; `changed` is 15 at most with `changedTotal`; `commitsTotal` and `tablesTotal` added. The Jira panel shows this result (not the Rovo compact one). The Rovo version (`compactImpact`) groups the path by class, shows 6 per layer, 8 changed members and 5 commits, and gives every cut in `omitted` plus a `next` call.
+- The agent prompt in `manifest.yml` tells the agent to read these fields, say what was left out, and never present a truncated list as complete.
+
+### Size
+| Measure (60 get_callers/get_callees answers, 3 large repos) | Before | After |
+|---|---|---|
+| Answers over 8000 tokens | 26 | 0 |
+| Largest answer (tokens) | 15,818 | 3,706 |
+| Median answerTokens | 2,388 | 1,029 |
+| Mean answerTokens | 4,968 | 1,496 |
+| `get_issue_impact` on Bitwarden (3 keys), tool result | 9,559 / 8,098 / 2,422 | 2,929 / 3,114 / 1,285 |
+| `get_issue_impact`, Rovo compact version | not measured | 1,288 / 1,819 / 1,000 |
+| All 80 depth-3 questions of token-baseline (4 repos), over 8000 | 51 | 0 |
+
+Per repo, answers over 8000: Jellyfin 6 to 0, Bitwarden 10 to 0, nopCommerce 10 to 0. Examples (tokens, before to after, total members, hidden tests): `IRepository<T, TId>.CreateAsync` 15,818 to 3,706 (51, 305); `IRepository<T, TId>.GetByIdAsync` 12,742 to 3,128 (306, 740); `BaseItem.get_Name` 10,598 to 3,356 (162, 17); `SyncController.Get` callees 10,497 to 2,699 (161, 3). eShop median 585 to 213 tokens (the eShop answers are small and many callers are tests; `BasketService..ctor` now says `total: 0, tests: 8` and not an empty list).
+
+### Ratios (grep-agent tokens / CodeGraph answerTokens)
+The grep baseline did not change: it is built from the old walk (100 members, tests included), copied into `token-baseline.js` as `oldWalk`, so the question is the same before and after. The answer is now a first page plus counts, so the ratio rises with the size drop. Read the ratio together with `total`: the answer lists 40 of N members and says how to get the rest.
+
+| 60 questions, 3 large repos (median / mean) | Before | After |
+|---|---|---|
+| Strict | 54.1 / 183 | 162 / 658 |
+| Realistic | 27.4 / 87.1 | 87.4 / 307 |
+| Targeted | 43.1 / 67.2 | 132 / 233 |
+| Who calls X, strict median | 233 | 913 |
+| Who calls X, realistic median | 125 | 503 |
+
+### Completeness proof
+`node scripts/bench/completeness.js` reads every page of each answer and compares the union with a separate reference walk (one store query per node, no cap, same rules). Targets: 10 hubs (`get_callers`) and 10 endpoints (`get_callees`) per repo, depth 3, with and without `include_tests`. Per query it checks: equal member sets, each member on one page only, equal depth, equal layer counts, equal test count, equal hub list and counts, a follow-up call on each hub, stable order across pages (no later member ranks before an earlier one), and equal pages on a second read.
+
+| Repo | Queries | Equal to reference | Members checked | Queries with more than 1 page | Queries with hubs | Entry points fill more than 1 page |
+|---|---|---|---|---|---|---|
+| eshop | 40 | 40 | 545 | 0 | 0 | 0 |
+| jellyfin | 40 | 40 | 2,765 | 30 | 20 | 10 |
+| bitwarden | 40 | 40 | 7,968 | 40 | 24 | 10 |
+| nopcommerce | 40 | 40 | 10,534 | 40 | 32 | 16 |
+
+160 of 160 queries pass. The unit test `test/tools/paging.test.js` runs the same check on a 6000-node synthetic graph.
+
+### Notes and limits
+- The graphs are the ones extracted before this change. The .NET worker will re-extract them; rerun `run-tools.js`, `token-baseline.js` and `completeness.js` then.
+- `find_method` (50 hits) and `diff_since` (50 commits) have no `offset` yet. `diff_since` gives `count`; `find_method` returns a plain array.
+- Time per call is still under 20 ms median on the indexed memory store. Forge SQL latency is not measured here.

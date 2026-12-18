@@ -16,6 +16,27 @@ const fs = require('fs');
 const path = require('path');
 const { REPOS, readGraph, loadStore, median, mean, BENCH_DIR } = require('./lib');
 const { pickTargets } = require('./targets');
+const { FLOW_EDGES } = require('../../src/tools/walk');
+
+/** The walk of the tools before T-121: breadth first, flow edges, 100 members, tests included. It defines which files the grep agent must read. */
+async function oldWalk(store, root, depth, direction) {
+  const out = [];
+  const visited = new Set([root.id]);
+  let frontier = [root.id];
+  for (let level = 1; level <= depth && frontier.length && out.length < 100; level++) {
+    const rows = await store.getNeighbors(frontier, direction, root.sourceId, FLOW_EDGES);
+    const next = [];
+    for (const r of rows) {
+      if (r.edgeType === 'joins' || !FLOW_EDGES.includes(r.edgeType) || visited.has(r.node.id)) continue;
+      visited.add(r.node.id);
+      out.push({ name: r.node.name, filePath: r.node.file, depth: level });
+      next.push(r.node.id);
+      if (out.length >= 100) break;
+    }
+    frontier = next;
+  }
+  return out;
+}
 
 const EXT = /\.(cs|cshtml|razor)$/i;
 const SKIP = new Set(['obj', 'bin', '.git', 'node_modules', '.vs', 'packages']);
@@ -65,7 +86,7 @@ async function main() {
   const name = process.argv[2];
   const clone = REPOS[name].clone;
   const graph = readGraph(name);
-  const { tools } = await loadStore(graph, { indexed: true });
+  const { tools, store } = await loadStore(graph, { indexed: true });
   const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
   const t0 = Date.now();
   const files = buildIndex(clone);
@@ -81,7 +102,8 @@ async function main() {
     const label = `${t.cls.split('.').pop()}.${t.name}`;
     if (!r.success) { callerQs.push({ q: label, error: r.error }); continue; }
     const byDepth = { 1: new Set(), 2: new Set() };
-    for (const n of r.data.nodes) if (n.depth <= 2) byDepth[n.depth].add(n.name);
+    const old = await oldWalk(store, (await store.getNode(t.id, {}))[0], 3, 'callers');
+    for (const n of old) if (n.depth <= 2) byDepth[n.depth].add(n.name);
     const names1 = [...byDepth[1]], names2 = [...byDepth[2]];
     const setStrict = new Set(search.strict(t.name)), setTgt = new Set(search.targeted(t.name));
     for (const n of [...names1, ...names2]) {
@@ -93,7 +115,7 @@ async function main() {
     const strict = tok(sumChars(files, setStrict, 'fullChars'));
     const realistic = tok(sumChars(files, setStrict, 'headChars'));
     const targeted = tok(sumChars(files, setTgt, 'fullChars'));
-    callerQs.push({ q: label, directCallers: t.directCallers, callersFound: r.data.nodes.length, filesStrict: setStrict.size, filesTargeted: setTgt.size, cg, strict, realistic, targeted, ratioStrict: strict / cg, ratioRealistic: realistic / cg, ratioTargeted: targeted / cg });
+    callerQs.push({ q: label, directCallers: t.directCallers, callersFound: old.length, callersTotal: r.data.total, callersShown: r.data.shown, filesStrict: setStrict.size, filesTargeted: setTgt.size, cg, strict, realistic, targeted, ratioStrict: strict / cg, ratioRealistic: realistic / cg, ratioTargeted: targeted / cg });
   }
 
   for (const t of endpoints) {
@@ -101,12 +123,13 @@ async function main() {
     const label = `${t.cls.split('.').pop()}.${t.name}`;
     if (!r.success) { calleeQs.push({ q: label, error: r.error }); continue; }
     const set = new Set([t.file]);
-    for (const n of r.data.nodes) if (n.filePath) set.add(n.filePath);
+    const oldC = await oldWalk(store, (await store.getNode(t.id, {}))[0], 3, 'callees');
+    for (const n of oldC) if (n.filePath) set.add(n.filePath);
     const missing = [...set].filter((p) => !files.has(p)).length;
     const cg = r.answerTokens;
     const strict = tok(sumChars(files, set, 'fullChars'));
     const realistic = tok(sumChars(files, set, 'headChars'));
-    calleeQs.push({ q: label, calleesFound: r.data.nodes.length, filesStrict: set.size, filesNotInIndex: missing, cg, strict, realistic, targeted: strict, ratioStrict: strict / cg, ratioRealistic: realistic / cg, ratioTargeted: strict / cg });
+    calleeQs.push({ q: label, calleesFound: oldC.length, calleesTotal: r.data.total, calleesShown: r.data.shown, filesStrict: set.size, filesNotInIndex: missing, cg, strict, realistic, targeted: strict, ratioStrict: strict / cg, ratioRealistic: realistic / cg, ratioTargeted: strict / cg });
   }
 
   const agg = (qs, key) => { const v = qs.filter((q) => !q.error).map((q) => q[key]); return { median: median(v), mean: mean(v), n: v.length }; };

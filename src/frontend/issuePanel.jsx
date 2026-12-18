@@ -11,9 +11,10 @@ const day = (iso) => (iso ? String(iso).slice(0, 10) : '');
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const memberLabel = (m) => `${m.className ? `${m.className}.` : ''}${m.name}`;
 
-const namesCell = (members) => {
+const namesCell = (members, count) => {
   const names = members.slice(0, MAX_NAMES).map(memberLabel).join(', ');
-  const more = members.length - MAX_NAMES;
+  const more = (count === undefined ? members.length : count) - Math.min(members.length, MAX_NAMES);
+  if (!members.length && count) return `${plural(count, 'test', 'tests')} (not listed)`;
   return more > 0 ? `${names} +${more} more` : names;
 };
 
@@ -24,7 +25,7 @@ const Section = ({ title, children }) => (
   </Stack>
 );
 
-const Changed = ({ members }) => (
+const Changed = ({ members, total }) => (
   <Section title="Changed">
     <Stack space="space.050">
       {members.map((m) => (
@@ -32,6 +33,7 @@ const Changed = ({ members }) => (
           {`${m.layer}: ${memberLabel(m)}, ${m.filePath}:${m.lineStart}`}
         </Text>
       ))}
+      {total > members.length && <Text>{`+${total - members.length} more changed members`}</Text>}
     </Stack>
   </Section>
 );
@@ -52,7 +54,7 @@ const CallPath = ({ path }) => (
         key: p.layer,
         cells: [
           { key: 'layer', content: p.layer },
-          { key: 'members', content: namesCell(p.members || []) },
+          { key: 'members', content: namesCell(p.members || [], p.count) },
         ],
       }))}
     />
@@ -121,7 +123,7 @@ const Panel = ({ data }) => {
           <Strong>{`${plural(stats.dependents, 'dependent', 'dependents')} · ${plural(stats.layersCrossed, 'layer', 'layers')} · ${plural(stats.testsCovering, 'test', 'tests')}`}</Strong>
         </Text>
       </Stack>
-      {data.changed.length > 0 && <Changed members={data.changed} />}
+      {data.changed.length > 0 && <Changed members={data.changed} total={data.changedTotal} />}
       {data.path.length > 0 && <CallPath path={data.path} />}
       {data.tables.length > 0 && <Tables tables={data.tables} />}
       {data.reviewers.length > 0 && <Reviewers reviewers={data.reviewers} />}
