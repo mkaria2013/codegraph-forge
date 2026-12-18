@@ -10,7 +10,7 @@ const QS = [
   ['Who calls Basket.AddItem?', 'get-callers', 'Basket.AddItem', { depth: '3' }],
   ['Find AddItemToBasket', 'find-method', null, { name_or_partial: 'AddItemToBasket' }],
   ['Overview of the Service layer', 'get-layer-map', null, { layer: 'Service' }],
-  ['Stack of the Checkout feature', 'get-feature-stack', null, { name_or_partial: 'Checkout' }],
+  ['Stack of the Checkout feature', 'get-feature-stack', null, { feature: 'Checkout' }],
   ['Tables touched by checkout', 'get-db-footprint', 'CheckoutModel.OnPost', { depth: '5' }],
   ['Impact of CG-1', 'get-issue-impact', null, { issue_key: 'CG-1' }],
 ];

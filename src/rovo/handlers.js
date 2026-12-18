@@ -14,12 +14,25 @@ const ACTIONS = {
   'get-callees': { tool: 'get_callees', handler: 'rovoGetCallees', args: [['method_id', 's'], ['depth', 'n'], ['source_id', 's']] },
   'get-method-detail': { tool: 'get_method_detail', handler: 'rovoGetMethodDetail', args: [['method_id', 's'], ['source_id', 's']] },
   'get-layer-map': { tool: 'get_layer_map', handler: 'rovoGetLayerMap', args: [['layer', 's']] },
-  'get-feature-stack': { tool: 'get_feature_stack', handler: 'rovoGetFeatureStack', args: [['name_or_partial', 's']] },
-  'get-db-footprint': { tool: 'get_db_footprint', handler: 'rovoGetDbFootprint', args: [['method_id', 's'], ['depth', 'n'], ['source_id', 's']] },
-  'get-table-usage': { tool: 'get_table_usage', handler: 'rovoGetTableUsage', args: [['table', 's'], ['depth', 'n']] },
-  'diff-since': { tool: 'diff_since', handler: 'rovoDiffSince', args: [['date', 's']] },
+  'get-feature-stack': { tool: 'get_feature_stack', handler: 'rovoGetFeatureStack', args: [['feature', 's']] },
+  'get-db-footprint': { tool: 'get_db_footprint', handler: 'rovoGetDbFootprint', args: [['method_id', 's'], ['feature', 's'], ['depth', 'n'], ['source_id', 's']] },
+  'get-table-usage': { tool: 'get_table_usage', handler: 'rovoGetTableUsage', args: [['table', 's'], ['depth', 'n'], ['source_id', 's']] },
+  'diff-since': { tool: 'diff_since', handler: 'rovoDiffSince', args: [['since', 's'], ['source_id', 's']] },
   'get-issue-impact': { tool: 'get_issue_impact', handler: 'rovoGetIssueImpact', args: [['issue_key', 's']] },
 };
+
+/** Rovo gets a short impact: tests become a count, each layer shows at most 6 members. The Jira panel keeps the full result. */
+function compactImpact(result) {
+  if (!result || !result.success || !result.data || !Array.isArray(result.data.path)) return result;
+  const d = result.data;
+  const path = d.path.map((p) => {
+    if (p.layer === 'Test') return { layer: 'Test', count: p.members.length, members: [] };
+    return p.members.length > 6 ? { layer: p.layer, more: p.members.length - 6, members: p.members.slice(0, 6) } : p;
+  });
+  const data = { ...d, path, commits: (d.commits || []).slice(0, 5) };
+  const answerTokens = Math.ceil(JSON.stringify({ success: true, data, error: null }).length / 4);
+  return { ...result, data, answerTokens };
+}
 
 const failure = (error) => ({ success: false, data: null, error, answerTokens: Math.ceil(error.length / 4), meter: null });
 
@@ -74,7 +87,8 @@ function createHandlers(tools, opts = {}) {
       if (typeof tool !== 'function') return failure(`Tool ${spec.tool} is not available in this app version.`);
       const built = buildArgs(spec, payload);
       if (built.error) return failure(built.error);
-      const result = await tool(built.args);
+      let result = await tool(built.args);
+      if (spec.tool === 'get_issue_impact') result = compactImpact(result);
       if (!result || typeof result !== 'object') return failure(`Tool ${spec.tool} returned no result.`);
       const meter = result.success ? computeMeter(result, await lineIndex()) : null;
       return { ...result, meter };

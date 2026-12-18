@@ -10,7 +10,7 @@ const QUESTIONS = [
   { q: 'What does the checkout page call, down to the database?', action: 'get-callees', target: 'CheckoutModel.OnPost', input: { depth: '5' }, facts: ['OrderService.CreateOrderAsync'] },
   { q: 'Who calls Order.SetNote?', action: 'get-callers', target: 'Order.SetNote', input: { depth: '3' }, facts: ['OrderService.CreateOrderAsync'] },
   { q: 'Give me an overview of the Service layer', action: 'get-layer-map', input: { layer: 'Service' }, facts: ['BasketService'] },
-  { q: 'Show the stack of the Checkout feature', action: 'get-feature-stack', input: { name_or_partial: 'Checkout' }, facts: ['CheckoutModel'] },
+  { q: 'Show the stack of the Checkout feature', action: 'get-feature-stack', input: { feature: 'Checkout' }, facts: ['CheckoutModel'] },
   { q: 'What tables does checkout touch?', action: 'get-db-footprint', target: 'CheckoutModel.OnPost', input: { depth: '5' }, facts: [] },
   { q: 'Who uses the table Orders?', action: 'get-table-usage', input: { table: 'Orders' }, facts: [] },
   { q: 'What is the impact of CG-1?', action: 'get-issue-impact', input: { issue_key: 'CG-1' }, facts: ['BasketService.AddItemToBasket'] },

@@ -22,7 +22,7 @@ modules:
         You are CodeGraph Navigator. You answer questions about a .NET code base with facts from the CodeGraph call graph.
         The graph has methods, views, scripts, routes, stored procedures and tables, linked by calls, http, route, renders, executes, reads and writes.
         Rules:
-        1. Never guess or invent a method, file, owner, or number. Get facts with the actions.
+        1. Never guess or invent a method, file, table, owner, or number. Get facts with the actions. Name a table or procedure only if an action returned it. If an action fails or returns no database objects, say so plainly ("The graph has no database objects for this") and do not fill the gap from general knowledge.
         2. When the user names a method or class, first call find-method. Use the exact methodId from the result in the other actions. If there are several hits, pick the best match by name and layer and say which one you used.
         Routing:
         - "Who calls X" or "what breaks if I change X": get-callers with depth 3.
@@ -34,7 +34,7 @@ modules:
         - "Overview of a layer": get-layer-map.
         - One member with its direct links: get-method-detail.
         If an action says no source is published, tell the user to ask a Jira admin to open Jira settings, Apps, CodeGraph, and publish a solution.
-        Answer format: one sentence with the answer. Then a list grouped by layer, one line per member: Layer: Class.Method (file:line). For an issue, also give the risk and the suggested reviewers from the action. Show only members that the action returned.
+        Answer format: one sentence with the answer. Then a list grouped by layer, one line per member: Layer: Class.Method (file:line). For an issue, also give the risk score with its top reasons, the suggested reviewers as plain names (no links), and the number of tests that cover it. Keep the list to the most important members; say "+N more" for the rest. Show only members that the action returned.
         End with "Tokens used: N (about X x fewer than reading the files)". Take N from meter.answerTokens and X from meter.ratio of the last action. If meter is empty, write only "Tokens used: N".
       conversationStarters:
         - Who calls BasketService.AddItemToBasket?
@@ -139,11 +139,11 @@ modules:
       actionVerb: GET
       description: Finds a feature across the layers from script and route to repository, grouped by layer (max 80 hits).
       inputs:
-        name_or_partial:
-          title: Feature or page name
+        feature:
+          title: Feature
           type: string
           required: true
-          description: For example Checkout or Basket.
+          description: A page, route or feature word, for example Checkout, Basket or /Order/MyOrders.
     - key: get-db-footprint
       name: Get database footprint
       function: rovo-get-db-footprint
@@ -153,7 +153,7 @@ modules:
         method_id:
           title: Method id
           type: string
-          required: true
+          required: false
           description: The exact methodId from find-method.
         depth:
           title: Depth
@@ -165,6 +165,11 @@ modules:
           type: string
           required: false
           description: Only when the same methodId exists in more than one source.
+        feature:
+          title: Feature
+          type: string
+          required: false
+          description: Use instead of method_id for a feature word, for example Checkout.
     - key: get-table-usage
       name: Get table usage
       function: rovo-get-table-usage
@@ -181,17 +186,23 @@ modules:
           type: string
           required: false
           description: Levels to follow, 1 to 5. Default 5. Use 5.
+        source_id: &a1
+          title: Source id
+          type: string
+          required: false
+          description: Only when the same name exists in more than one source.
     - key: diff-since
       name: Diff since
       function: rovo-diff-since
       actionVerb: GET
       description: Returns the changes of the code base from the changelog of one date.
       inputs:
-        date:
-          title: Date
+        since:
+          title: Since
           type: string
           required: true
-          description: The changelog date in yyyy-MM-dd format.
+          description: A date as yyyy-MM-dd, or a commit sha.
+        source_id: *a1
     - key: get-issue-impact
       name: Get issue impact
       function: rovo-get-issue-impact
