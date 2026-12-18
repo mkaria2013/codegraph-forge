@@ -87,4 +87,22 @@ async function handleUpload(request, { store, getSecret }) {
   }
 }
 
-module.exports = { handleUpload, verifySignature, validateChunk };
+/**
+ * Static web trigger outputs (Runs on Atlassian: no data egress). The manifest defines each key with a fixed body.
+ * toOutputKey(reply) maps a handleUpload reply to one key. The client checks only the status and "activated".
+ */
+const OUTPUT_KEYS = { accepted: 'accepted', activated: 'activated', invalid: 'invalid-chunk', unauthorized: 'unauthorized', tooLarge: 'too-large', error: 'server-error' };
+function toOutputKey(reply) {
+  const code = reply && reply.statusCode;
+  if (code === 200) {
+    let activated = false;
+    try { activated = JSON.parse(reply.body).activated === true; } catch (e) { activated = false; }
+    return activated ? OUTPUT_KEYS.activated : OUTPUT_KEYS.accepted;
+  }
+  if (code === 401) return OUTPUT_KEYS.unauthorized;
+  if (code === 413) return OUTPUT_KEYS.tooLarge;
+  if (code === 400) return OUTPUT_KEYS.invalid;
+  return OUTPUT_KEYS.error;
+}
+
+module.exports = { handleUpload, verifySignature, validateChunk, toOutputKey, OUTPUT_KEYS };

@@ -11,7 +11,7 @@ const { webTrigger } = require('@forge/api');
 const { sql, migrationRunner } = require('@forge/sql');
 
 const { createForgeSqlStore } = require('./sql/forgeSqlStore');
-const { handleUpload } = require('./sql/ingest');
+const { handleUpload, toOutputKey } = require('./sql/ingest');
 const { createTools } = require('./tools');
 const { registerResolvers } = require('./jira/resolvers');
 const { createHandlers } = require('./rovo/handlers');
@@ -54,7 +54,8 @@ registerResolvers(adminResolver, { store: uiStore, kvs, webTrigger, now, loadSam
 exports.adminResolver = adminResolver.getDefinitions();
 
 // Web trigger: CodeGraph.exe --publish sends signed graph chunks here (docs/PROTOCOL.md).
-exports.upload = (request) => handleUpload(request, { store: graphStore, getSecret: () => kvs.getSecret(KEYS.uploadSecret) });
+// Static web trigger: the reply is one of the fixed outputs in manifest.yml, so no data leaves Atlassian.
+exports.upload = async (request) => ({ outputKey: toOutputKey(await handleUpload(request, { store: graphStore, getSecret: () => kvs.getSecret(KEYS.uploadSecret) })) });
 
 // Rovo actions (and MCP tools). See src/rovo/handlers.js for input handling and the token meter.
 const rovo = createHandlers(tools, { store: graphStore });

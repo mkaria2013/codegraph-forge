@@ -282,6 +282,33 @@ modules:
   webtrigger:
     - key: codegraph-upload
       function: upload
+      response:
+        type: static
+        outputs:
+          - key: accepted
+            statusCode: 200
+            contentType: application/json
+            body: '{"ok":true,"activated":false}'
+          - key: activated
+            statusCode: 200
+            contentType: application/json
+            body: '{"ok":true,"activated":true}'
+          - key: invalid-chunk
+            statusCode: 400
+            contentType: application/json
+            body: '{"ok":false,"activated":false,"error":"the chunk was rejected (format, order or meta). Check the CodeGraph version."}'
+          - key: unauthorized
+            statusCode: 401
+            contentType: application/json
+            body: '{"ok":false,"activated":false,"error":"unauthorized: the signature does not match the upload secret"}'
+          - key: too-large
+            statusCode: 413
+            contentType: application/json
+            body: '{"ok":false,"activated":false,"error":"chunk too large"}'
+          - key: server-error
+            statusCode: 500
+            contentType: application/json
+            body: '{"ok":false,"activated":false,"error":"server error, retry"}'
   function:
     - key: resolver
       handler: index.resolver
