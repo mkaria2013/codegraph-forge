@@ -1,6 +1,6 @@
 # DEMO-v2: demo story for CodeGraph in Jira
 
-The demo repository is eShopOnWeb (.NET 8). It is at `C:\Users\mohit\cgdemo\eShopOnWeb`, branch `codegraph-demo`. The branch has 15 commits on top of `d322896`. Nobody pushed the branch.
+The demo repository is eShopOnWeb (.NET 8). It is at `C:\Users\mohit\cgdemo\eShopOnWeb`, branch `codegraph-demo`. The branch has 9 team-history commits and 15 issue commits on top of `d322896`. Nobody pushed the branch.
 
 ## 1. Create the issues in this order
 
@@ -75,3 +75,32 @@ Two commits have no key: 1d9ede0 (`CatalogItemsSpecification` constructor) and 8
 - Index the branch `codegraph-demo` with CodeGraph first.
 - Commit messages use keys that match `/\b[A-Z][A-Z0-9_]+-\d+\b/`.
 - Unit tests: 44 pass. The solution builds with `dotnet build eShopOnWeb.sln`.
+
+## 5. Team history
+
+Nine small commits come before the 15 issue commits. They have author dates 18 to 28 November 2026 and they have no issue key. They change the same methods as the issues, or the direct callers. The Jira panel uses them to suggest the reviewers. The authors are the four fictional team members.
+
+| Author | Commit message | Method that changes |
+|---|---|---|
+| Marcus Webb | Tidy basket quantity guard | `Basket.AddItem` |
+| Lena Fischer | Skip empty quantity additions | `BasketItem.AddQuantity` |
+| Priya Raman | Clarify catalog lookup names in order creation | `OrderService.CreateOrderAsync` |
+| Marcus Webb | Rename basket specification local | `BasketService.AddItemToBasket` |
+| Lena Fischer | Rename catalog item local on basket page | `IndexModel.OnPost` (Basket/Index) |
+| Tomas Novak | Simplify order item mapping and checkout quantities | `OrderService.CreateOrderAsync`, `CheckoutModel.OnPost` |
+| Marcus Webb | Clarify total count name in catalog list endpoint | `CatalogItemListPagedEndpoint.HandleAsync` |
+| Priya Raman | Clarify basket count variable name | `BasketQueryService.CountTotalBasketItems` |
+| Tomas Novak | Clarify loop variable in order total | `Order.Total` |
+
+### Expected suggested reviewers
+
+| Issue | Expected reviewers |
+|---|---|
+| CG-1 | Lena Fischer, Marcus Webb (Marcus also authors two CG-1 commits, so he can be absent if the tool leaves out issue authors) |
+| CG-2 | Priya Raman, Tomas Novak |
+| CG-3 | None (Razor view only, no method) |
+| CG-4 | Marcus Webb |
+| CG-5 | Priya Raman |
+| CG-6 | Tomas Novak |
+
+Check after you index the branch again: the upstream contributors must not show in the lists.

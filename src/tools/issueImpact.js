@@ -9,6 +9,7 @@ const { tokens } = require('./tokens');
 const { FLOW_EDGES, DB_EDGES, shortClass, layerRank, bfs, bySource } = require('./walk');
 
 const DEPTH = 3;
+const REVIEWER_WINDOW_DAYS = 90;
 const MAX_COMMITS = 20;
 const MAX_CHANGED = 50;
 const MAX_PER_LAYER = 15;
@@ -124,7 +125,9 @@ async function getIssueImpact(store, scope, issueKey, sourceId) {
   // Reviewers: authors of other commits that changed the same members or their direct callers.
   const issueShas = new Set(commits.map((c) => c.sourceId + '\u0000' + c.sha));
   const authors = new Set(commits.map((c) => c.author));
-  const recent = (await store.getRecentCommits(sc)).filter((c) => !/\[bot\]$/i.test(c.author) && !issueShas.has(c.sourceId + '\u0000' + c.sha) && !(c.issueKeys || []).includes(key));
+  const newest = Math.max(...commits.map((c) => Date.parse(c.date)).filter(Number.isFinite));
+  const since = Number.isFinite(newest) ? newest - REVIEWER_WINDOW_DAYS * 86400000 : -Infinity;
+  const recent = (await store.getRecentCommits(sc)).filter((c) => !/\[bot\]$/i.test(c.author) && !issueShas.has(c.sourceId + '\u0000' + c.sha) && !(c.issueKeys || []).includes(key) && !(Date.parse(c.date) < since));
   const near = new Set([...changedIds, ...callers.filter((c) => c.depth === 1).map((c) => c.node.sourceId + '\u0000' + c.node.id)]);
   const tally = (list) => {
     const m = new Map();
