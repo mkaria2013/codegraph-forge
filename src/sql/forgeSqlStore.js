@@ -129,7 +129,8 @@ function createForgeSqlStore({ sql, migrationRunner, now, batchRows = 300, maxSt
       commits.map((c) => [uploadId, c.sha, index, sourceId, c.author || '', c.date || '', c.message || '', JSON.stringify(c.issueKeys || []), JSON.stringify(c.files || [])])
     );
     const cm = [];
-    for (const c of commits) for (const k of c.issueKeys || []) for (const m of c.methods || []) cm.push([uploadId, c.sha, k, hashId(m), index, sourceId]);
+    // A commit without an issue key gets rows with issue_key '' so that diff_since and reviewers can read its members.
+    for (const c of commits) for (const k of (c.issueKeys && c.issueKeys.length ? c.issueKeys : [''])) for (const m of c.methods || []) cm.push([uploadId, c.sha, k, hashId(m), index, sourceId]);
     await batchInsert('INSERT IGNORE INTO commit_methods (version, sha, issue_key, node_hash, chunk_idx, source_id)', cm);
 
     await run('INSERT IGNORE INTO upload_chunks (upload_id, idx, received_at) VALUES (?, ?, ?)', [uploadId, index, t]);
@@ -216,21 +217,23 @@ function createForgeSqlStore({ sql, migrationRunner, now, batchRows = 300, maxSt
   }
 
   /** One query per call for up to 300 ids. Includes interface resolution like the C# repository. */
-  async function getNeighbors(ids, direction, sourceId) {
+  async function getNeighbors(ids, direction, sourceId, edgeTypes) {
     await init();
     if (!ids.length) return [];
     const callers = direction === 'callers';
     const byHash = new Map(ids.map((id) => [hashId(id), id]));
+    const types = Array.isArray(edgeTypes) && edgeTypes.length ? edgeTypes.map(String) : null;
+    const typeSql = types ? ` AND e.type IN (${marks(types.length)})` : '';
     const out = [];
     for (const part of chunkArray([...byHash.keys()], 300)) {
       const m = marks(part.length);
       const direct = callers
         ? `SELECT ${NODE_COLS}, e.type AS edge_type, e.to_hash AS via_hash FROM edges e ` +
           'JOIN sources s ON s.source_id = ? AND s.active_version = e.version ' +
-          `JOIN nodes n ON n.version = e.version AND n.id_hash = e.from_hash WHERE e.to_hash IN (${m})`
+          `JOIN nodes n ON n.version = e.version AND n.id_hash = e.from_hash WHERE e.to_hash IN (${m})${typeSql}`
         : `SELECT ${NODE_COLS}, e.type AS edge_type, e.from_hash AS via_hash FROM edges e ` +
           'JOIN sources s ON s.source_id = ? AND s.active_version = e.version ' +
-          `JOIN nodes n ON n.version = e.version AND n.id_hash = e.to_hash WHERE e.from_hash IN (${m})`;
+          `JOIN nodes n ON n.version = e.version AND n.id_hash = e.to_hash WHERE e.from_hash IN (${m})${typeSql}`;
       const resolved = callers
         ? `SELECT ${NODE_COLS}, 'calls' AS edge_type, impl.from_hash AS via_hash FROM edges impl ` +
           'JOIN sources s ON s.source_id = ? AND s.active_version = impl.version ' +
@@ -240,7 +243,7 @@ function createForgeSqlStore({ sql, migrationRunner, now, batchRows = 300, maxSt
           'JOIN sources s ON s.source_id = ? AND s.active_version = called.version ' +
           "JOIN edges im ON im.version = called.version AND im.to_hash = called.to_hash AND im.type = 'implements' " +
           `JOIN nodes n ON n.version = called.version AND n.id_hash = im.from_hash WHERE called.type = 'calls' AND called.from_hash IN (${m})`;
-      const rows = await run(`${direct} UNION ALL ${resolved}`, [sourceId, ...part, sourceId, ...part]);
+      const rows = await run(`${direct} UNION ALL ${resolved}`, [sourceId, ...part, ...(types || []), sourceId, ...part]);
       for (const r of rows) out.push({ node: mapNode(r), edgeType: r.edge_type, viaId: byHash.get(r.via_hash) });
     }
     // Remove duplicates and keep the order of the requested ids.
@@ -282,7 +285,69 @@ function createForgeSqlStore({ sql, migrationRunner, now, batchRows = 300, maxSt
     }));
   }
 
-  return { init, ingestChunk, listSources, findNodes, getNode, getNeighbors, getNodesByLayer, getAllActiveNodes, getCommitsByIssue };
+  /** Nodes of one source by id list. One query per 300 ids. */
+  async function getNodesByIds(ids, sourceId) {
+    await init();
+    const byHash = new Map([...new Set(ids)].map((id) => [hashId(id), id]));
+    const out = [];
+    for (const part of chunkArray([...byHash.keys()], 300)) {
+      const rows = await run(
+        `SELECT ${NODE_COLS} FROM nodes n JOIN sources s ON s.source_id = ? AND s.active_version = n.version WHERE n.id_hash IN (${marks(part.length)})`,
+        [sourceId, ...part]
+      );
+      for (const r of rows) out.push(mapNode(r));
+    }
+    return out;
+  }
+
+  /** Members whose name, class, route or file contains the text. No Test layer; no Type, Field, Constant, Project, EnumMember. */
+  async function findFeatureNodes(text, limit = LIMITS.LAYER_MAP_MAX, scope = {}) {
+    await init();
+    const max = clampInt(limit, 1, LIMITS.LAYER_MAP_MAX, LIMITS.LAYER_MAP_MAX);
+    const params = [];
+    const join = scopeJoin(scope, params);
+    const pat = likePattern(String(text).toLowerCase());
+    const like = (c) => `LOWER(${c}) LIKE ? ESCAPE '\\\\'`;
+    params.push(pat, pat, pat, pat);
+    const rows = await run(
+      `SELECT ${NODE_COLS} FROM nodes n${join} WHERE n.layer <> 'Test' AND n.kind NOT IN ('Type','Field','Constant','Project','EnumMember') ` +
+        `AND (${like('n.name')} OR ${like('n.cls')} OR ${like('n.route')} OR ${like('n.file')}) ORDER BY LOWER(n.cls), LOWER(n.name) LIMIT ${max}`,
+      params
+    );
+    return rows.map(mapNode);
+  }
+
+  /** All commits (not only issue commits), newest first, with the ids of the members they changed. */
+  async function getRecentCommits(scope = {}, limit = LIMITS.MAX_COMMITS) {
+    await init();
+    const max = clampInt(limit, 1, LIMITS.MAX_COMMITS, LIMITS.MAX_COMMITS);
+    const params = [];
+    let join = ' JOIN sources s ON s.active_version = c.version';
+    if (scope.sourceId) { join += ' AND s.source_id = ?'; params.push(scope.sourceId); }
+    if (scope.productId) { join += ' AND s.product_id = ?'; params.push(scope.productId); }
+    const commits = await run(
+      `SELECT c.sha, c.author, c.date, c.message, c.issue_keys, c.files, c.source_id, c.version FROM commits c${join} ORDER BY c.date DESC LIMIT ${max}`,
+      params
+    );
+    if (!commits.length) return [];
+    const methods = new Map();
+    for (const part of chunkArray(commits, 200)) {
+      const rows = await run(
+        'SELECT DISTINCT cm.sha AS sha, cm.source_id AS source_id, n.id AS id FROM commit_methods cm ' +
+          'JOIN sources s ON s.active_version = cm.version AND s.source_id = cm.source_id ' +
+          'JOIN nodes n ON n.version = cm.version AND n.id_hash = cm.node_hash ' +
+          `WHERE cm.sha IN (${marks(part.length)})`,
+        part.map((c) => c.sha)
+      );
+      for (const r of rows) { const k = r.source_id + '\u0000' + r.sha; (methods.get(k) || methods.set(k, []).get(k)).push(r.id); }
+    }
+    return commits.map((c) => ({
+      sha: c.sha, author: c.author, date: c.date, message: c.message, issueKeys: parseJson(c.issue_keys, []),
+      files: parseJson(c.files, []), sourceId: c.source_id, methods: methods.get(c.source_id + '\u0000' + c.sha) || [],
+    }));
+  }
+
+  return { init, ingestChunk, listSources, findNodes, getNode, getNeighbors, getNodesByLayer, getAllActiveNodes, getCommitsByIssue, getNodesByIds, findFeatureNodes, getRecentCommits };
 }
 
 module.exports = { createForgeSqlStore };

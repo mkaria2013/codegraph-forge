@@ -1,10 +1,11 @@
 'use strict';
-const { parseRepoUrl } = require('../source/repoSource');
 
 /**
  * Register the Jira resolver functions.
  * @param resolver  A Resolver from @forge/resolver (resolver.define(name, fn)).
- * @param deps      {store, engine, kvs, webTrigger, now, randomBytes}.
+ * @param deps      {store, tools, loadSample, kvs, webTrigger, now, randomBytes}.
+ *                  tools.get_issue_impact({issue_key, source_id?}) is async (panel).
+ *                  loadSample() is async and returns an UploadResponse (admin).
  *                  store.listSources() returns the code sources.
  *                  kvs is @forge/kvs (get, set, setSecret).
  *                  webTrigger is {getUrl(moduleKey)} from @forge/api.
@@ -26,7 +27,7 @@ function registerResolvers(target, deps, surface) {
       target.define(name, fn);
     },
   };
-  const { store, engine, kvs, webTrigger } = deps;
+  const { store, tools, kvs, webTrigger } = deps;
   const now = deps.now || (() => new Date().toISOString());
   const randomBytes = deps.randomBytes || require('node:crypto').randomBytes;
 
@@ -76,29 +77,29 @@ function registerResolvers(target, deps, surface) {
     return { ok: true, secret, createdAt };
   });
 
-  resolver.define('loadSample', async () => ({ ok: false, error: 'Sample not available yet' }));
+  resolver.define('loadSample', async () => {
+    if (!deps.loadSample) return { ok: false, counts: null, error: 'Sample is not available.' };
+    try {
+      const r = await deps.loadSample();
+      if (r && r.ok) return { ok: true, counts: r.counts || null, error: null };
+      return { ok: false, counts: null, error: (r && r.error) || 'The sample did not load.' };
+    } catch (e) {
+      return { ok: false, counts: null, error: String((e && e.message) || e) };
+    }
+  });
 
   resolver.define('getIssueImpact', async (req) => {
     const ext = req && req.context && req.context.extension;
-    const issueKey = (ext && ext.issue && ext.issue.key) || (req && req.payload && req.payload.issueKey);
-    const config = await store.getConfig();
-    if (!config || !config.repoUrl) return { state: 'not-indexed' };
-    let repo;
+    const issueKey = ext && ext.issue && ext.issue.key;
+    if (!issueKey) return { state: 'error', message: 'The issue key is not available.' };
+    if (!tools || !tools.get_issue_impact) return { state: 'error', message: 'The impact tool is not available.' };
     try {
-      repo = parseRepoUrl(config.repoUrl).repo;
+      const r = await tools.get_issue_impact({ issue_key: issueKey });
+      if (!r || !r.success || !r.data) return { state: 'error', message: (r && r.error) || 'The impact tool failed.' };
+      return { ...r.data, answerTokens: r.data.answerTokens != null ? r.data.answerTokens : r.answerTokens };
     } catch (e) {
-      return { state: 'not-indexed' };
+      return { state: 'error', message: String((e && e.message) || e) };
     }
-    const graph = await store.loadGraph(repo);
-    if (!graph) return { state: 'not-indexed' };
-    return {
-      state: 'ok',
-      issueKey,
-      repo,
-      indexedAt: graph.indexedAt,
-      noCommits: Object.keys(graph.issueFiles || {}).length === 0 && Object.keys(graph.owners || {}).length === 0,
-      result: engine.blastRadius(graph, { issueKey }),
-    };
   });
 }
 

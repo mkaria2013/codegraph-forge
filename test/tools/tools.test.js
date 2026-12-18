@@ -19,8 +19,9 @@ test('tokens(obj) = ceil(JSON length / 4)', () => {
   assert.strictEqual(tokens('abcd'), Math.ceil('"abcd"'.length / 4));
 });
 
-test('definitions list the 4 tools with C# input names', () => {
-  assert.deepStrictEqual(definitions.map((d) => d.name), ['find_method', 'get_callers', 'get_callees', 'get_method_detail']);
+test('definitions list the 10 tools with C# input names', () => {
+  assert.deepStrictEqual(definitions.map((d) => d.name).slice(0, 4), ['find_method', 'get_callers', 'get_callees', 'get_method_detail']);
+  assert.strictEqual(definitions.length, 10);
   assert.ok('name_or_partial' in definitions[0].inputSchema.properties);
   assert.ok('source_id' in definitions[1].inputSchema.properties);
 });

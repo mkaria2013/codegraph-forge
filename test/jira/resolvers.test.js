@@ -5,17 +5,12 @@ const { registerResolvers } = require('../../src/jira/resolvers');
 
 const URL_VALUE = 'https://example.atlassian.net/webtrigger/abc';
 
-function setup({ graph = null, cfg = null, sources = [] } = {}) {
+function setup({ sources = [], tools, loadSample } = {}) {
   const handlers = {};
   const resolver = { define: (n, fn) => { handlers[n] = fn; } };
   const secrets = {};
   const plain = {};
-  const store = {
-    getConfig: async () => cfg,
-    loadGraph: async (repo) => (graph && graph.repo === repo ? graph : null),
-    listSources: async () => sources,
-  };
-  const engine = { blastRadius: (g, q) => ({ changed: ['a.js'], q }) };
+  const store = { listSources: async () => sources };
   const kvs = {
     setSecret: async (k, v) => { secrets[k] = v; },
     getSecret: async (k) => secrets[k],
@@ -24,7 +19,7 @@ function setup({ graph = null, cfg = null, sources = [] } = {}) {
   };
   const webTrigger = { getUrl: async (key) => (key === 'codegraph-upload' ? URL_VALUE : null) };
   const randomBytes = (n) => Buffer.alloc(n, 7);
-  registerResolvers(resolver, { store, engine, kvs, webTrigger, randomBytes, now: () => '2026-12-18T00:00:00Z' });
+  registerResolvers(resolver, { store, tools, loadSample, kvs, webTrigger, randomBytes, now: () => '2026-12-18T00:00:00Z' });
   return { handlers, secrets, plain };
 }
 
@@ -75,34 +70,46 @@ test('createUploadSecret replaces the old secret', async () => {
   assert.strictEqual(secrets['upload-secret'], r.secret);
 });
 
-test('loadSample is a placeholder', async () => {
-  const { handlers } = setup();
-  assert.deepStrictEqual(await handlers.loadSample({}), { ok: false, error: 'Sample not available yet' });
+test('loadSample returns ok and counts', async () => {
+  const { handlers } = setup({ loadSample: async () => ({ ok: true, counts: { nodes: 1316 }, activated: true }) });
+  assert.deepStrictEqual(await handlers.loadSample({}), { ok: true, counts: { nodes: 1316 }, error: null });
 });
 
-test('getIssueImpact: not-indexed without config or graph', async () => {
-  const a = setup();
-  assert.deepStrictEqual(await a.handlers.getIssueImpact({ payload: {} }), { state: 'not-indexed' });
-  const b = setup({ cfg: { repoUrl: 'https://bitbucket.org/ws/rp', ref: '' } });
-  assert.deepStrictEqual(await b.handlers.getIssueImpact({ payload: {} }), { state: 'not-indexed' });
+test('loadSample shows errors and does not throw', async () => {
+  const bad = setup({ loadSample: async () => ({ ok: false, error: 'Store is full.' }) });
+  assert.deepStrictEqual(await bad.handlers.loadSample({}), { ok: false, counts: null, error: 'Store is full.' });
+  const thrown = setup({ loadSample: async () => { throw new Error('boom'); } });
+  assert.deepStrictEqual(await thrown.handlers.loadSample({}), { ok: false, counts: null, error: 'boom' });
+  const none = setup();
+  assert.strictEqual((await none.handlers.loadSample({})).ok, false);
 });
 
-test('getIssueImpact returns the blast radius for the context issue key', async () => {
-  const graph = { repo: 'bitbucket:ws/rp', indexedAt: 'T' };
-  const { handlers } = setup({ graph, cfg: { repoUrl: 'https://bitbucket.org/ws/rp', ref: '' } });
-  const out = await handlers.getIssueImpact({ context: { extension: { issue: { key: 'SCRUM-1' } } }, payload: {} });
-  assert.deepStrictEqual(out, {
-    state: 'ok', issueKey: 'SCRUM-1', repo: 'bitbucket:ws/rp', indexedAt: 'T', noCommits: true,
-    result: { changed: ['a.js'], q: { issueKey: 'SCRUM-1' } },
-  });
-  const out2 = await handlers.getIssueImpact({ payload: { issueKey: 'X-2' } });
-  assert.strictEqual(out2.issueKey, 'X-2');
+const ctx = (key) => ({ context: { extension: { issue: { key } } } });
+
+test('getIssueImpact passes the issue key and returns the data for every state', async () => {
+  const calls = [];
+  for (const state of ['ok', 'no-source', 'no-commits', 'no-methods']) {
+    const tools = { get_issue_impact: async (a) => { calls.push(a); return { success: true, data: { issueKey: a.issue_key, state, commits: [] }, answerTokens: 42 }; } };
+    const out = await setup({ tools }).handlers.getIssueImpact(ctx('CG-7'));
+    assert.deepStrictEqual(out, { issueKey: 'CG-7', state, commits: [], answerTokens: 42 });
+  }
+  assert.deepStrictEqual(calls[0], { issue_key: 'CG-7' });
+});
+
+test('getIssueImpact returns an error state, not a throw', async () => {
+  const fail = setup({ tools: { get_issue_impact: async () => ({ success: false, error: 'No data.' }) } });
+  assert.deepStrictEqual(await fail.handlers.getIssueImpact(ctx('CG-1')), { state: 'error', message: 'No data.' });
+  const thrown = setup({ tools: { get_issue_impact: async () => { throw new Error('down'); } } });
+  assert.deepStrictEqual(await thrown.handlers.getIssueImpact(ctx('CG-1')), { state: 'error', message: 'down' });
+  const nokey = setup({ tools: { get_issue_impact: async () => ({ success: true, data: {} }) } });
+  assert.strictEqual((await nokey.handlers.getIssueImpact({})).state, 'error');
+  assert.strictEqual((await setup().handlers.getIssueImpact(ctx('CG-1'))).state, 'error');
 });
 
 test('the panel surface cannot call admin functions; the admin surface cannot call the panel function', () => {
   const names = (surface) => {
     const got = [];
-    registerResolvers({ define: (n) => got.push(n) }, { store: {}, engine: {}, kvs: {}, webTrigger: {} }, surface);
+    registerResolvers({ define: (n) => got.push(n) }, { store: {}, tools: {}, kvs: {}, webTrigger: {} }, surface);
     return got.sort();
   };
   assert.deepStrictEqual(names('panel'), ['getIssueImpact']);

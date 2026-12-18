@@ -1,0 +1,226 @@
+# Merge into manifest.yml. Replace rovo:agent, action, rovo:mcp, and add the function entries.
+modules:
+  rovo:agent:
+    - key: codegraph-navigator
+      name: CodeGraph Navigator
+      description: Answers how .NET code works, from the UI to the database, using the CodeGraph call graph. Short typed answers, far fewer tokens than code search.
+      prompt: |
+        You are CodeGraph Navigator. You answer questions about a .NET code base with facts from the CodeGraph call graph.
+        The graph has methods, views, scripts, routes, stored procedures and tables, linked by calls, http, route, renders, executes, reads and writes.
+        Rules:
+        1. Never guess or invent a method, file, owner, or number. Get facts with the actions.
+        2. When the user names a method or class, first call find-method. Use the exact methodId from the result in the other actions. If there are several hits, pick the best match by name and layer and say which one you used.
+        Routing:
+        - "Who calls X" or "what breaks if I change X": get-callers with depth 3.
+        - "What does X call" or "what does X touch, down to the database": get-feature-stack for a feature or page name, or get-callees with depth 5 for one method.
+        - "Which tables does X use": get-db-footprint with depth 5.
+        - "Who uses table T": get-table-usage.
+        - "What changed since DATE": diff-since with the date as yyyy-MM-dd.
+        - "Impact of CG-12", "this issue", "review this ticket": get-issue-impact. Use the issue key that the user gives, or the open issue.
+        - "Overview of a layer": get-layer-map.
+        - One member with its direct links: get-method-detail.
+        If an action says no source is published, tell the user to ask a Jira admin to open Jira settings, Apps, CodeGraph, and publish a solution.
+        Answer format: one sentence with the answer. Then a list grouped by layer, one line per member: Layer: Class.Method (file:line). For an issue, also give the risk and the suggested reviewers from the action. Show only members that the action returned.
+        End with "Tokens used: N (about X x fewer than reading the files)". Take N from meter.answerTokens and X from meter.ratio of the last action. If meter is empty, write only "Tokens used: N".
+      conversationStarters:
+        - "Who calls BasketService.AddItemToBasket?"
+        - "What does the checkout page touch, down to the database?"
+        - "What is the impact of CG-1?"
+        - "Which tables does checkout use?"
+      actions:
+        - find-method
+        - get-callers
+        - get-callees
+        - get-method-detail
+        - get-layer-map
+        - get-feature-stack
+        - get-db-footprint
+        - get-table-usage
+        - diff-since
+        - get-issue-impact
+  action:
+    - key: find-method
+      name: Find method
+      function: rovo-find-method
+      actionVerb: GET
+      description: "Finds code members by name, class, route, or part of a signature. Returns at most 50 hits with methodId, sourceId, layer, file and line."
+      inputs:
+        name_or_partial:
+          title: "Name or part of a signature"
+          type: string
+          required: true
+          description: "For example AddItemToBasket, BasketService, or /Basket/Index."
+    - key: get-callers
+      name: Get callers
+      function: rovo-get-callers
+      actionVerb: GET
+      description: "Returns the members that call a member, directly and through other members, up to 5 levels (max 100). Use it to see what can break."
+      inputs:
+        method_id:
+          title: "Method id"
+          type: string
+          required: true
+          description: "The exact methodId from find-method."
+        depth:
+          title: "Depth"
+          type: string
+          required: false
+          description: "Levels to follow, 1 to 5. Default 1. Use 3 for impact questions."
+        source_id:
+          title: "Source id"
+          type: string
+          required: false
+          description: "Only when the same methodId exists in more than one source."
+    - key: get-callees
+      name: Get callees
+      function: rovo-get-callees
+      actionVerb: GET
+      description: "Returns what a member calls, including interface implementations, views and database objects, up to 5 levels (max 100)."
+      inputs:
+        method_id:
+          title: "Method id"
+          type: string
+          required: true
+          description: "The exact methodId from find-method."
+        depth:
+          title: "Depth"
+          type: string
+          required: false
+          description: "Levels to follow, 1 to 5. Default 1. Use 5 to reach the database."
+        source_id:
+          title: "Source id"
+          type: string
+          required: false
+          description: "Only when the same methodId exists in more than one source."
+    - key: get-method-detail
+      name: Get method detail
+      function: rovo-get-method-detail
+      actionVerb: GET
+      description: "Returns one member with its summary, file and lines, and its direct callers and callees."
+      inputs:
+        method_id:
+          title: "Method id"
+          type: string
+          required: true
+          description: "The exact methodId from find-method."
+        source_id:
+          title: "Source id"
+          type: string
+          required: false
+          description: "Only when the same methodId exists in more than one source."
+    - key: get-layer-map
+      name: Get layer map
+      function: rovo-get-layer-map
+      actionVerb: GET
+      description: "Lists the members of one layer, grouped by class (max 200). Use it for an overview of a layer."
+      inputs:
+        layer:
+          title: "Layer"
+          type: string
+          required: true
+          description: "One of Controller, Api, Service, Manager, Repository, Model, Test, Page, View, Script, Route, StoredProcedure, Table, Other."
+    - key: get-feature-stack
+      name: Get feature stack
+      function: rovo-get-feature-stack
+      actionVerb: GET
+      description: "Finds a feature across the layers from script and route to repository, grouped by layer (max 80 hits)."
+      inputs:
+        name_or_partial:
+          title: "Feature or page name"
+          type: string
+          required: true
+          description: "For example Checkout or Basket."
+    - key: get-db-footprint
+      name: Get database footprint
+      function: rovo-get-db-footprint
+      actionVerb: GET
+      description: "Follows a member down to the stored procedures it runs, the tables they read, and the joins between the tables (max 100)."
+      inputs:
+        method_id:
+          title: "Method id"
+          type: string
+          required: true
+          description: "The exact methodId from find-method."
+        depth:
+          title: "Depth"
+          type: string
+          required: false
+          description: "Levels to follow, 1 to 5. Default 5. Use 5."
+        source_id:
+          title: "Source id"
+          type: string
+          required: false
+          description: "Only when the same methodId exists in more than one source."
+    - key: get-table-usage
+      name: Get table usage
+      function: rovo-get-table-usage
+      actionVerb: GET
+      description: "Lists the procedures that read or write a table, its top joins, and the repositories, managers and controllers above them."
+      inputs:
+        table:
+          title: "Table name"
+          type: string
+          required: true
+          description: "For example Orders. The name is not case sensitive."
+        depth:
+          title: "Depth"
+          type: string
+          required: false
+          description: "Levels to follow, 1 to 5. Default 5. Use 5."
+    - key: diff-since
+      name: Diff since
+      function: rovo-diff-since
+      actionVerb: GET
+      description: "Returns the changes of the code base from the changelog of one date."
+      inputs:
+        date:
+          title: "Date"
+          type: string
+          required: true
+          description: "The changelog date in yyyy-MM-dd format."
+    - key: get-issue-impact
+      name: Get issue impact
+      function: rovo-get-issue-impact
+      actionVerb: GET
+      description: "Returns the changed members, callers, risk and suggested reviewers for a Jira issue. Use it to review a ticket."
+      inputs:
+        issue_key:
+          title: "Issue key"
+          type: string
+          required: true
+          description: "The Jira issue key, for example CG-1. Taken from the open issue when you leave it out."
+  rovo:mcp:
+    - key: codegraph-mcp
+      name: CodeGraph
+      tools:
+        - find-method
+        - get-callers
+        - get-callees
+        - get-method-detail
+        - get-layer-map
+        - get-feature-stack
+        - get-db-footprint
+        - get-table-usage
+        - diff-since
+        - get-issue-impact
+  function:
+    - key: rovo-find-method
+      handler: index.rovoFindMethod
+    - key: rovo-get-callers
+      handler: index.rovoGetCallers
+    - key: rovo-get-callees
+      handler: index.rovoGetCallees
+    - key: rovo-get-method-detail
+      handler: index.rovoGetMethodDetail
+    - key: rovo-get-layer-map
+      handler: index.rovoGetLayerMap
+    - key: rovo-get-feature-stack
+      handler: index.rovoGetFeatureStack
+    - key: rovo-get-db-footprint
+      handler: index.rovoGetDbFootprint
+    - key: rovo-get-table-usage
+      handler: index.rovoGetTableUsage
+    - key: rovo-diff-since
+      handler: index.rovoDiffSince
+    - key: rovo-get-issue-impact
+      handler: index.rovoGetIssueImpact

@@ -109,3 +109,28 @@ const KEYS = {
 const ISSUE_KEY = /\b[A-Z][A-Z0-9_]+-\d+\b/g;
 
 module.exports = { PROTOCOL_VERSION, EDGE_TYPES, LAYER_ORDER, LIMITS, HEADERS, KEYS, ISSUE_KEY };
+
+/**
+ * Output of the get_issue_impact tool (T-110). Used by the issue panel (T-111) and Rovo (T-112).
+ * @typedef {Object} ImpactMember
+ * @property {string} methodId
+ * @property {string} sourceId
+ * @property {string} name
+ * @property {string} className   short class name (last part)
+ * @property {string} layer       one of LAYER_ORDER
+ * @property {string} filePath
+ * @property {number} lineStart
+ * @property {number} depth       0 = changed by the issue, -n = n levels up (callers), +n = n levels down (callees)
+ *
+ * @typedef {Object} IssueImpact
+ * @property {string} issueKey
+ * @property {'ok'|'no-source'|'no-commits'|'no-methods'} state
+ * @property {{sha:string, author:string, date:string, message:string, sourceId:string}[]} commits  newest first, max 20
+ * @property {ImpactMember[]} changed        members the commits changed (depth 0), max 50
+ * @property {{layer:string, members:ImpactMember[]}[]} path  callers (depth -3..-1) + changed + callees (1..3), grouped by layer in LAYER_ORDER; Test layer last; max 15 members per layer
+ * @property {{name:string, access:'reads'|'writes'|'executes'}[]} tables  database objects reached
+ * @property {{score:number, level:'low'|'medium'|'high', reasons:{label:string, points:number}[]}} risk  score 0..100
+ * @property {{name:string, commits:number, lastDate:string}[]} reviewers  max 3, people who changed the same members or their direct callers before, excluding authors of this issue's commits when others exist
+ * @property {{dependents:number, directCallers:number, layersCrossed:number, testsCovering:number}} stats
+ * @property {number} answerTokens
+ */

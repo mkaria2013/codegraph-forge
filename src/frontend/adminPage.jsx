@@ -14,6 +14,7 @@ import ForgeReconciler, {
   Code,
   CodeBlock,
   DynamicTable,
+  Spinner,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
@@ -31,6 +32,7 @@ const App = () => {
   const [sourceId, setSourceId] = useState('main');
   const [newSecret, setNewSecret] = useState(null); // shown one time only
   const [message, setMessage] = useState(null); // {appearance, text}
+  const [loading, setLoading] = useState(false);
 
   const refresh = () => {
     invoke('listSources').then(setSources);
@@ -51,9 +53,22 @@ const App = () => {
   };
 
   const loadSample = async () => {
-    const r = await invoke('loadSample');
-    setMessage(r.ok ? { appearance: 'confirmation', text: 'The sample is loaded.' } : { appearance: 'warning', text: r.error });
-    if (r.ok) refresh();
+    setLoading(true);
+    setMessage(null);
+    try {
+      const r = await invoke('loadSample');
+      if (r && r.ok) {
+        const n = r.counts && r.counts.nodes ? r.counts.nodes.toLocaleString('en-US') : '1,316';
+        setMessage({ appearance: 'confirmation', text: `Sample loaded: ${n} members from eShopOnWeb. Open an issue with a CG- key or ask Rovo.` });
+        refresh();
+      } else {
+        setMessage({ appearance: 'warning', text: (r && r.error) || 'The sample did not load.' });
+      }
+    } catch (e) {
+      setMessage({ appearance: 'warning', text: String((e && e.message) || e) });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const command = `CodeGraph.exe --publish --solution "C:\\path\\App.sln" --product ${productId || '<id>'} --source ${sourceId || '<id>'} --url "${info.url}"`;
@@ -121,7 +136,8 @@ const App = () => {
       <Stack space="space.100">
         <Heading size="medium">Sample</Heading>
         <Inline>
-          <Button onClick={loadSample}>Load sample (eShopOnWeb)</Button>
+          <Button onClick={loadSample} isDisabled={loading}>Load sample (eShopOnWeb)</Button>
+          {loading && <Spinner label="Loading the sample" />}
         </Inline>
       </Stack>
 

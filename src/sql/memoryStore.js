@@ -11,6 +11,11 @@
  *   getNodesByLayer(layer, limit, scope)  -> Node[]   (<= 200; ordered by class, name)
  *   getAllActiveNodes(scope)              -> Node[]
  *   getCommitsByIssue(issueKey, scope)    -> [{sha, author, date, message, issueKeys, files, sourceId, methods}]
+ * Added in T-110:
+ *   getNeighbors(ids, direction, sourceId, edgeTypes?)  edgeTypes (array) limits the direct edges. Interface resolution stays on.
+ *   getNodesByIds(ids, sourceId)          -> Node[]   (batched lookup, one source)
+ *   findFeatureNodes(text, limit, scope)  -> Node[]   (<= 200; text in name/cls/route/file; no Test layer; no Type/Field/Constant/Project/EnumMember)
+ *   getRecentCommits(scope, limit)        -> same shape as getCommitsByIssue, all commits, newest first, <= 300
  * Node = GraphNode (contracts/graph-v2.js) + sourceId.
  */
 const { LIMITS } = require('../../contracts/graph-v2');
@@ -133,7 +138,8 @@ function createMemoryStore(opts = {}) {
     return all.filter((n) => lc(n.layer) === lc(layer)).sort((a, b) => cmp(a.cls, b.cls) || cmp(a.name, b.name)).slice(0, max);
   }
 
-  async function getNeighbors(ids, direction, sourceId) {
+  async function getNeighbors(ids, direction, sourceId, edgeTypes) {
+    const allowed = Array.isArray(edgeTypes) && edgeTypes.length ? new Set(edgeTypes) : null;
     const s = sources.get(sourceId);
     if (!s) return [];
     const callers = direction === 'callers';
@@ -149,6 +155,7 @@ function createMemoryStore(opts = {}) {
     };
     for (const id of ids) {
       for (const e of s.edges) {
+        if (allowed && !allowed.has(e.type)) continue;
         if (callers && e.to === id) push(id, e.from, e.type);
         if (!callers && e.from === id) push(id, e.to, e.type);
       }
@@ -176,7 +183,32 @@ function createMemoryStore(opts = {}) {
     return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).slice(0, LIMITS.MAX_COMMITS);
   }
 
-  return { ingestChunk, listSources, findNodes, getNode, getNeighbors, getNodesByLayer, getAllActiveNodes, getCommitsByIssue, _state: { sources, uploads } };
+  async function getNodesByIds(ids, sourceId) {
+    const s = sources.get(sourceId);
+    if (!s) return [];
+    return [...new Set(ids)].map((id) => s.nodes.get(id)).filter(Boolean).map((n) => withSource(sourceId, n));
+  }
+
+  const FEATURE_SKIP_KINDS = new Set(['Type', 'Field', 'Constant', 'Project', 'EnumMember']);
+  async function findFeatureNodes(text, limit = LIMITS.LAYER_MAP_MAX, scope = {}) {
+    const q = lc(text);
+    const max = clampInt(limit, 1, LIMITS.LAYER_MAP_MAX, LIMITS.LAYER_MAP_MAX);
+    const all = await getAllActiveNodes(scope);
+    return all
+      .filter((n) => n.layer !== 'Test' && !FEATURE_SKIP_KINDS.has(n.kind) && [n.name, n.cls, n.route, n.file].some((f) => f && lc(f).includes(q)))
+      .sort((a, b) => cmp(a.cls, b.cls) || cmp(a.name, b.name))
+      .slice(0, max);
+  }
+
+  async function getRecentCommits(scope = {}, limit = LIMITS.MAX_COMMITS) {
+    const max = clampInt(limit, 1, LIMITS.MAX_COMMITS, LIMITS.MAX_COMMITS);
+    const out = [];
+    for (const { sid, s } of activeSources(scope)) for (const c of s.commits) out.push({ ...c, sourceId: sid });
+    const t = (c) => { const v = Date.parse(c.date); return Number.isNaN(v) ? 0 : v; };
+    return out.sort((a, b) => t(b) - t(a)).slice(0, max);
+  }
+
+  return { ingestChunk, listSources, findNodes, getNode, getNeighbors, getNodesByLayer, getAllActiveNodes, getCommitsByIssue, getNodesByIds, findFeatureNodes, getRecentCommits, _state: { sources, uploads } };
 }
 
 module.exports = { createMemoryStore };
