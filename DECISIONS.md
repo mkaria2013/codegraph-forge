@@ -111,3 +111,11 @@ Commit counts, time and heap for axios and vite are from the first run (100 comm
 - Rovo agent "CodeGraph Navigator" in Jira answered "Who calls BasketService.AddItemToBasket?" from Forge SQL:
   IndexModel.OnPost (src/Web/Pages/Basket/Index.cshtml.cs:33) plus 2 unit tests, depth 1, 491 tokens. Correct against the source.
 - Follow-up for Sun: callers must skip "contains" edges (seen in a local depth-3 run on the interface id).
+
+## D-013 (Fri Dec 18): Sunday scope live, Rovo grounded in real tables
+- CodeGraph.exe now links Entity Framework Core: Table nodes from DbSet properties, reads/writes from DbContext and generic repository calls. eShopOnWeb: 7 tables, 58 data edges.
+- Live Rovo: "impact of CG-1" -> risk 61 high, reviewer Lena Fischer, table Baskets, 1804 tokens. "checkout down to the database" -> Baskets, Catalog, Orders (all from the graph), 3460 tokens.
+- Bug found in the live test: two Rovo actions sent wrong input names, and the agent invented tables. Fixed the inputs; the prompt now forbids naming objects that no action returned.
+- Reviewers come only from commits in the 90 days before the issue's newest commit.
+- Upload chunk default is 1 MiB (live rate about 2 ms per row; 2 MiB chunks risk the web trigger time limit).
+- Token saving on eShopOnWeb is about 3.6x (small repo, 10k lines). The 41.1x figure is the user's .NET eval on a large solution. Present both honestly.

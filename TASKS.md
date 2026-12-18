@@ -75,11 +75,11 @@ Gate G1 (Sat 22:00): eShopOnWeb published by CodeGraph.exe into the dev site. Ro
 ## Day 4 — Sun Dec 20: Jira + Rovo
 | ID | Owner | Task | Status |
 |---|---|---|---|
-| T-110 | W2 | Tools: get_feature_stack, get_layer_map, get_db_footprint, get_table_usage, diff_since, get_issue_impact. | TODO |
-| T-111 | W3 | Issue panel: changed methods, call path by layer, tables, risk, reviewers. | TODO |
-| T-112 | W4 | Rovo agent prompt + 10 actions + rovo:mcp. 10-question eval, 9 must pass. Outside MCP client check. | TODO |
-| T-113 | W4 | Token meter: answer tokens vs grep estimate. | TODO |
-| T-114 | W1 | Sample graph bundled + "Load sample" path. Load test with a synthetic 80k-node graph. | TODO |
+| T-110 | W2 | Tools: get_feature_stack, get_layer_map, get_db_footprint, get_table_usage, diff_since, get_issue_impact. | DONE |
+| T-111 | W3 | Issue panel: changed methods, call path by layer, tables, risk, reviewers. | DONE |
+| T-112 | W4 | Rovo agent prompt + 10 actions + rovo:mcp. 10-question eval, 9 must pass. Outside MCP client check. | DONE |
+| T-113 | W4 | Token meter: answer tokens vs grep estimate. | DONE |
+| T-114 | W1 | Sample graph bundled + "Load sample" path. Load test with a synthetic 80k-node graph. | DONE |
 
 Gate G2 (Sun 22:00): on a demo issue, the panel shows the full path to the table. Rovo passes 9 of 10.
 
